@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import quote
 
@@ -30,6 +31,7 @@ from .auth import (
 from .database import database_configured, database_health
 from .cash_ledger import cash_ledger
 from .encryption import encryption_configured
+from .enable_expense_suppliers import enable_expense_suppliers_on_deploy
 from .models import OCRRequest
 from .ocr_service import (
     OCRProcessingError,
@@ -49,11 +51,18 @@ from .state_models import SaveStateRequest
 from .transaction_access import merge_user_state, visible_state
 
 
+@asynccontextmanager
+async def lifespan(_app):
+    enable_expense_suppliers_on_deploy()
+    yield
+
+
 app = FastAPI(
     title="Gestão Financeira DRE - OCR",
     version="1.0.0",
     docs_url="/api/docs" if os.getenv("ENABLE_API_DOCS", "false").lower() == "true" else None,
     redoc_url=None,
+    lifespan=lifespan,
 )
 
 
