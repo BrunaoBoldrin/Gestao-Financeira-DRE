@@ -5,6 +5,8 @@ import { useApp } from '../../context/AppContext';
 import type { CategoriaMaster, DREItem, GrupoDRE, Lancamento } from '../../types';
 import { getLancamentoCompetencia, resolveGrupoDRE } from '../../utils/dre';
 import { getCurrentMonthValue, isMonthValue } from '../../utils/dateRange';
+import { TAXA_CARTAO_DRE } from '../../utils/cardSales';
+import { CardSalesSummary } from '../common/CardSalesSummary';
 
 type CategoryValues = Map<string, number>;
 type MonthSummary = Record<GrupoDRE, CategoryValues>;
@@ -46,6 +48,10 @@ const summarizeMonth = (
       const grupo = resolveGrupoDRE(item, categorias);
       if (grupo === 'NAO_AFETA_DRE') return;
       addCategoryValue(summary[grupo], item.categoria, item.tipo === 'RECEITA' ? item.valor : -item.valor);
+      if (item.vendaCartao) {
+        const taxa = item.vendaCartao.repasses.reduce((sum, row) => sum + row.taxaCentavos, 0);
+        addCategoryValue(summary.DESPESA_VENDAS, TAXA_CARTAO_DRE, -taxa / 100);
+      }
     });
 
   return summary;
@@ -470,6 +476,8 @@ export const DREGerencialView: React.FC = () => {
           </button>
         </div>
       </div>
+
+      <CardSalesSummary entries={lancamentosDaCompetencia} />
 
       {(lancamentosSemCategoria.length > 0 || lancamentosSemImpactoDRE.length > 0) && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

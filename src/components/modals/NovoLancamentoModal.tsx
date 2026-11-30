@@ -3,6 +3,8 @@ import { CadastroSearch } from '../common/CadastroSearch';
 import { CalendarInput, MoneyInput } from '../common/MaskedInputs';
 import { CreditInstallmentsInput } from '../common/CreditInstallmentsInput';
 import { readCreditInstallments } from '../../utils/creditInstallments';
+import { montarVendaCartao, percentualCartao, reais } from '../../utils/cardSales';
+import { formatCalendarInput } from '../../utils/inputMasks';
 import { formatTaxId } from '../../utils/text';
 import { ModalOverlay } from '../common/ModalOverlay';
 import { NovoClienteModal } from './NovoClienteModal';
@@ -33,6 +35,7 @@ export const NovoLancamentoModal: React.FC<NovoLancamentoModalProps> = ({
     fornecedores,
     bancos,
     condicoesPagamento,
+    regrasMaquininha,
     currentUser,
     isFinance,
     canExecuteFinancialActions,
@@ -57,6 +60,7 @@ export const NovoLancamentoModal: React.FC<NovoLancamentoModalProps> = ({
   const [unidade, setUnidade] = useState(selectedUnit === 'Todas as Unidades' ? '' : selectedUnit);
   const [formaPagamento, setFormaPagamento] = useState<'PIX' | 'BOLETO' | 'CARNE' | 'CARTAO_CREDITO' | 'CARTAO_DEBITO' | 'DINHEIRO' | 'TRANSFERENCIA'>('BOLETO');
   const [parcelasCartao, setParcelasCartao] = useState('1');
+  const [regraCartaoId, setRegraCartaoId] = useState('');
   const [status, setStatus] = useState<StatusLancamento>('PENDENTE');
   const [contaDestinoBancoId, setContaDestinoBancoId] = useState('');
   const [anexo, setAnexo] = useState<File | null>(null);
@@ -102,11 +106,21 @@ export const NovoLancamentoModal: React.FC<NovoLancamentoModalProps> = ({
   const isTransfer = formaPagamento === 'TRANSFERENCIA';
   const isCredit = formaPagamento === 'CARTAO_CREDITO';
   const usesDDL = tipo === 'DESPESA' && !isCredit;
+  const numVal = Number(valor);
+  const isCardSale = tipo === 'RECEITA' && (isCredit || formaPagamento === 'CARTAO_DEBITO');
+  const parcelasCartaoCredito = isCredit ? readCreditInstallments(parcelasCartao) : undefined;
+  const regrasDaVenda = isCardSale && branch ? regrasMaquininha.filter((rule) => rule.unidadeId === branch.id &&
+    rule.forma === formaPagamento && rule.parcelas === (isCredit ? parcelasCartaoCredito : 1)) : [];
+  const regraCartao = regrasDaVenda.find((rule) => rule.id === regraCartaoId) ??
+    (regrasDaVenda.length === 1 ? regrasDaVenda[0] : undefined);
+  const vendaCartao = regraCartao ? montarVendaCartao(numVal, dataEmissao, regraCartao) : undefined;
+  const taxaCartao = vendaCartao?.repasses.reduce((total, row) => total + row.taxaCentavos, 0) ?? 0;
+  const statusLancamento = regrasDaVenda.length > 0 ? 'PENDENTE' : status;
   const availableBanks = bancos.filter((banco) =>
     banco.ativo && bankBelongsToUnit(banco, targetUnit, units) &&
     (isTransfer || isPhysicalCashAccount(banco) === (formaPagamento === 'DINHEIRO'))
   );
-  const mustSelectBank = status === 'PAGO' || isTransfer;
+  const mustSelectBank = statusLancamento === 'PAGO' || isTransfer;
   const selectedBank = availableBanks.find((item) => item.id === bancoId);
   const selectedDestination = availableBanks.find((item) => item.id === contaDestinoBancoId && item.id !== bancoId);
 
@@ -142,7 +156,6 @@ export const NovoLancamentoModal: React.FC<NovoLancamentoModalProps> = ({
     );
   }
 
-  const numVal = Number(valor);
   const activeConditions = condicoesPagamento.filter((condition) => condition.ativa);
   const activeCond = activeConditions.find((condition) => condition.id === selectedCondicaoId) || activeConditions[0];
   const prazos = activeCond?.prazosDias.length ? activeCond.prazosDias : [0];
@@ -180,9 +193,12 @@ export const NovoLancamentoModal: React.FC<NovoLancamentoModalProps> = ({
     if (isSubmitting) return;
     if (!targetUnit) { showToast('Selecione uma filial ativa para continuar.', 'error'); return; }
     if (!Number.isFinite(numVal) || numVal <= 0) { showToast('Informe um valor maior que zero.', 'error'); return; }
-    const parcelasCartaoCredito = isCredit ? readCreditInstallments(parcelasCartao) : undefined;
     if (isCredit && !parcelasCartaoCredito) {
       showToast('Informe um número inteiro de parcelas maior que zero.', 'error'); return;
+    }
+    if (regrasDaVenda.length && !vendaCartao) {
+      showToast(regraCartao ? 'Confira se o valor e a data permitem calcular os repasses.' : 'Selecione a maquininha da venda.', 'error');
+      return;
     }
 
     if (!isTransfer && tipo === 'DESPESA' && !selectedParty) {
@@ -255,15 +271,16 @@ export const NovoLancamentoModal: React.FC<NovoLancamentoModalProps> = ({
       centroCusto: linkedCenter.nome,
       valor: numVal,
       dataCompetencia: dataCompetencia || dataEmissao,
-      dataVencimento: dataVencimento || dataEmissao,
-      dataPagamento: status === 'PAGO' ? dataEmissao : undefined,
-      status,
+      dataVencimento: vendaCartao?.repasses[0].previstoEm || dataVencimento || dataEmissao,
+      dataPagamento: statusLancamento === 'PAGO' ? dataEmissao : undefined,
+      status: statusLancamento,
       observacoes: observacoes.trim() || undefined,
       fornecedorCliente: fornecedorCliente.trim() || (tipo === 'RECEITA' ? 'Cliente Diverso' : 'Favorecido Diverso'),
       bancoId: selectedBank?.id,
       contaBancaria: selectedBank?.banco || '',
       formaPagamento,
       parcelasCartaoCredito,
+      vendaCartao,
       unidade: targetUnit,
       comprovanteUrl,
       documentoRef: anexo?.name,
@@ -410,7 +427,7 @@ export const NovoLancamentoModal: React.FC<NovoLancamentoModalProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label htmlFor="manual-valor" className="block text-xs font-semibold text-gray-700 mb-1">
-                Valor Total (R$) <span className="text-red-500">*</span>
+                {isCardSale ? 'Valor bruto da venda (R$)' : 'Valor Total (R$)'} <span className="text-red-500">*</span>
               </label>
               <MoneyInput
                 id="manual-valor"
@@ -508,7 +525,7 @@ export const NovoLancamentoModal: React.FC<NovoLancamentoModalProps> = ({
                 </div>
               )}
             </div>
-          ) : (
+          ) : regrasDaVenda.length === 0 && (
             <div>
               <label htmlFor="manual-vencimento" className="block text-xs font-semibold text-gray-700 mb-1">Data de Vencimento</label>
               <CalendarInput
@@ -525,7 +542,8 @@ export const NovoLancamentoModal: React.FC<NovoLancamentoModalProps> = ({
             <div>
               <label htmlFor="manual-status" className="block text-xs font-semibold text-gray-700 mb-1">Status de Pagamento</label>
               <select id="manual-status"
-                value={status}
+                value={statusLancamento}
+                disabled={regrasDaVenda.length > 0}
                 onChange={(e) => setStatus(e.target.value as StatusLancamento)}
                 className="w-full px-3 py-2 border border-gray-300 rounded-md text-xs focus:ring-2 focus:ring-[#131b2e] focus:outline-none bg-white"
               >
@@ -577,6 +595,20 @@ export const NovoLancamentoModal: React.FC<NovoLancamentoModalProps> = ({
             </div>
 
             {isCredit && <CreditInstallmentsInput value={parcelasCartao} onChange={setParcelasCartao} required />}
+            {isCardSale && targetUnit && (regrasDaVenda.length ? (
+              <div>
+                <label htmlFor="manual-maquininha" className="mb-1 block text-xs font-semibold">Maquininha da venda</label>
+                <select id="manual-maquininha" required value={regraCartao?.id || ''} onChange={(event) => setRegraCartaoId(event.target.value)}
+                  className="min-h-10 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm">
+                  <option value="">Selecione a maquininha</option>
+                  {regrasDaVenda.map((rule) => <option key={rule.id} value={rule.id}>{rule.maquininha} · {percentualCartao(rule.taxaPontosBase)}</option>)}
+                </select>
+                {vendaCartao && <p className="mt-1 text-xs text-slate-700">
+                  Taxa {reais(taxaCartao)} · Líquido {reais(Math.round(numVal * 100) - taxaCartao)}
+                  <br />{vendaCartao.repasses.length} repasse(s) a partir de {formatCalendarInput(vendaCartao.repasses[0].previstoEm, 'day')}
+                </p>}
+              </div>
+            ) : <p className="self-center text-xs text-amber-800">Sem taxa cadastrada para esta clínica e condição de pagamento.</p>)}
 
             <div>
               <label htmlFor="manual-conta" className="block text-xs font-semibold text-gray-700 mb-1">

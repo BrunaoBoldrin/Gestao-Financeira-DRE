@@ -30,6 +30,7 @@ COLLECTIONS = (
     "pontosEquilibrio",
     "contasFixas",
     "pagamentosContasFixas",
+    "regrasMaquininha",
     "fechamentosMensais",
 )
 SINGLETONS = ("sessaoCaixa", "fechamentoMensal")

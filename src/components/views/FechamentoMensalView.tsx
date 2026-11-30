@@ -2,6 +2,7 @@ import { ModalOverlay } from '../common/ModalOverlay';
 import React, { useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { getCurrentMonthValue, getMonthValue } from '../../utils/dateRange';
+import { CardSalesSummary } from '../common/CardSalesSummary';
 
 export const FechamentoMensalView: React.FC = () => {
   const app = useApp();
@@ -28,6 +29,8 @@ export const FechamentoMensalView: React.FC = () => {
       <div><h2 className="text-lg font-bold flex items-center gap-2"><span className="material-symbols-outlined">lock_clock</span>Fechamentos Mensais</h2><p className="text-xs text-gray-500">Checklist e trava independentes para cada competência.</p></div>
       <label className="text-xs font-bold">Competência <select value={month} onChange={(event) => setMonth(event.target.value)} className="ml-2 px-3 py-2 border rounded-lg bg-white">{months.map((value) => <option key={value} value={value}>{value.split('-').reverse().join('/')}</option>)}</select></label>
     </div>
+
+    <CardSalesSummary entries={entries} />
 
     {!closing ? <div className="bg-white rounded-xl border p-8 text-center">
       <span className="material-symbols-outlined text-4xl text-gray-400">event_available</span><h3 className="font-bold mt-2">Fechamento ainda não iniciado</h3><p className="text-xs text-gray-500 mt-1">Há {entries.length} lançamento(s) nesta competência.</p>

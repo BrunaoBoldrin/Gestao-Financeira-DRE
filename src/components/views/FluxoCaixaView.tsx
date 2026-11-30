@@ -120,7 +120,7 @@ export const FluxoCaixaView: React.FC = () => {
     () => lancamentos.filter((item) =>
       item.status !== 'CANCELADO' &&
       (unidadeFluxo === 'Todas as Unidades' || item.unidade === unidadeFluxo)
-    ),
+    ).flatMap(repassesNoFluxo),
     [lancamentos, unidadeFluxo]
   );
 
@@ -354,3 +354,4 @@ export const FluxoCaixaView: React.FC = () => {
   );
 };
 import { CalendarInput } from '../common/MaskedInputs';
+import { repassesNoFluxo } from '../../utils/cardSales';

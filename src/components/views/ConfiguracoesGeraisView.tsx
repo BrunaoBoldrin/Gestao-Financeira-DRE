@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import type { PwaInstall } from '../../hooks/usePwaInstall';
 import { PwaInstallPanel } from '../common/PwaInstallPanel';
+import { CardRateSettings } from '../common/CardRateSettings';
 
 export function ConfiguracoesGeraisView({ pwaInstall }: { pwaInstall: PwaInstall }) {
   const { isAdmin } = useApp();
@@ -11,6 +12,7 @@ export function ConfiguracoesGeraisView({ pwaInstall }: { pwaInstall: PwaInstall
     <div className="space-y-6">
       <h1 className="text-2xl font-extrabold tracking-tight text-[#0b1c30]">Configurações</h1>
       <PwaInstallPanel {...pwaInstall} />
+      {isAdmin && <CardRateSettings />}
       {isAdmin && <ConfiguracoesAdministrativas />}
     </div>
   );

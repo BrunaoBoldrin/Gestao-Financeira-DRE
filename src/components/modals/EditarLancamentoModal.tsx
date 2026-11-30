@@ -62,7 +62,7 @@ export const EditarLancamentoModal: React.FC<Props> = ({ item, onClose }) => {
       showToast('Preencha descrição, contraparte, categoria, centro de custo, datas e um valor válido.', 'error');
       return;
     }
-    if (item.status === 'PAGO' && !availableBanks.some((bank) => bank.id === form.bancoId)) {
+    if (item.status === 'PAGO' && !item.vendaCartao && !availableBanks.some((bank) => bank.id === form.bancoId)) {
       showToast('Lançamentos pagos precisam permanecer vinculados a uma conta bancária.', 'error');
       return;
     }
@@ -107,12 +107,12 @@ export const EditarLancamentoModal: React.FC<Props> = ({ item, onClose }) => {
             setForm((current) => ({ ...current, categoria: e.target.value, centroCusto: center?.nome || '' }));
           }}><option value="">Selecione o plano</option>{availableCategories.map((category) => <option key={category.id} value={category.nome}>{category.nome}</option>)}</select></label>
           <label className="text-xs font-bold">Centro de custo<select className={fieldClass} value={form.centroCusto} onChange={(e) => set('centroCusto', e.target.value)}><option value="">Selecione o centro</option>{availableCenters.map((center) => <option key={center.id} value={center.nome}>{center.nome}</option>)}</select></label>
-          <label className="text-xs font-bold">Valor (R$)<MoneyInput className={fieldClass} value={form.valor} onValueChange={(value) => set('valor', value)} /></label>
+          <label className="text-xs font-bold">Valor (R$)<MoneyInput className={fieldClass} readOnly={Boolean(item.vendaCartao)} value={form.valor} onValueChange={(value) => set('valor', value)} /></label>
           <div className="text-xs font-bold">
             <label htmlFor="edicao-forma">Forma de pagamento</label>
-            <select id="edicao-forma" className={fieldClass} value={form.formaPagamento} onChange={(e) => set('formaPagamento', e.target.value)}>{paymentOptions.map((option) => <option key={option} value={option}>{option.replaceAll('_', ' ')}</option>)}</select>
+            <select id="edicao-forma" className={fieldClass} disabled={Boolean(item.vendaCartao)} value={form.formaPagamento} onChange={(e) => set('formaPagamento', e.target.value)}>{paymentOptions.map((option) => <option key={option} value={option}>{option.replaceAll('_', ' ')}</option>)}</select>
           </div>
-          {form.formaPagamento === 'CARTAO_CREDITO' && (
+          {form.formaPagamento === 'CARTAO_CREDITO' && !item.vendaCartao && (
             <CreditInstallmentsInput value={form.parcelasCartao} onChange={(value) => set('parcelasCartao', value)}
               required={requiresCreditInstallments} />
           )}
@@ -122,9 +122,9 @@ export const EditarLancamentoModal: React.FC<Props> = ({ item, onClose }) => {
           </div>
           <div className="text-xs font-bold">
             <label htmlFor="edicao-vencimento">Data de vencimento</label>
-            <CalendarInput id="edicao-vencimento" className={fieldClass} value={form.dataVencimento} onValueChange={(value) => set('dataVencimento', value)} />
+            <CalendarInput id="edicao-vencimento" className={fieldClass} readOnly={Boolean(item.vendaCartao)} value={form.dataVencimento} onValueChange={(value) => set('dataVencimento', value)} />
           </div>
-          <label className="text-xs font-bold md:col-span-2">Conta bancária<select className={fieldClass} value={form.bancoId} onChange={(e) => set('bancoId', e.target.value)}><option value="">Sem conta vinculada</option>{availableBanks.map((bank) => <option key={bank.id} value={bank.id}>{bank.banco}</option>)}</select></label>
+          <label className="text-xs font-bold md:col-span-2">Conta bancária<select className={fieldClass} disabled={Boolean(item.vendaCartao)} value={form.bancoId} onChange={(e) => set('bancoId', e.target.value)}><option value="">Sem conta vinculada</option>{availableBanks.map((bank) => <option key={bank.id} value={bank.id}>{bank.banco}</option>)}</select></label>
           <label className="text-xs font-bold md:col-span-2">Observações<textarea rows={3} className={fieldClass} value={form.observacoes} onChange={(e) => set('observacoes', e.target.value)} /></label>
         </div>
         <div className="p-5 border-t flex justify-end gap-2"><button type="button" onClick={onClose} className="px-4 py-2 text-sm font-bold text-gray-600">Cancelar</button><button disabled={saving} className="px-5 py-2 rounded-lg bg-[#131b2e] text-white text-sm font-bold disabled:opacity-50">{saving ? 'Salvando...' : 'Salvar alterações'}</button></div>
