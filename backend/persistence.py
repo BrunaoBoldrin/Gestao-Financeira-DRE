@@ -28,6 +28,8 @@ COLLECTIONS = (
     "dreData",
     "dreVersions",
     "pontosEquilibrio",
+    "contasFixas",
+    "pagamentosContasFixas",
     "fechamentosMensais",
 )
 SINGLETONS = ("sessaoCaixa", "fechamentoMensal")

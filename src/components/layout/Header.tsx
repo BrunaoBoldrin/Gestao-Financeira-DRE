@@ -44,7 +44,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenNovoLancamentoModal, onOpe
           <p className="truncate text-sm font-extrabold text-[#0b1c30] sm:text-base">{getViewLabel(currentView)}</p>
         </div>
       </div>
-      {currentView !== 'overview' && currentView !== 'ponto_equilibrio' && currentView !== 'configuracoes' && (
+      {!['overview', 'ponto_equilibrio', 'configuracoes', 'lembretes_pagamento'].includes(currentView) && (
         <div className="order-last w-full min-w-0 md:order-none md:w-auto">
           <label htmlFor="header-unit" className="hidden text-[10px] font-semibold uppercase tracking-wider text-[#45464d] desktop:block">
             Unidade / Filial

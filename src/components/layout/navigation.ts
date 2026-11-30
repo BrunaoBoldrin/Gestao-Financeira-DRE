@@ -24,6 +24,7 @@ const navigationGroups: { label: string; items: NavigationItem[] }[] = [
     label: 'Lançamentos & títulos',
     items: [
       { key: 'receitas', label: 'Receitas e Despesas', icon: 'swap_vert' },
+      { key: 'lembretes_pagamento', label: 'Lembretes de pagamento', icon: 'calendar_month' },
       { key: 'caixa_fisico', label: 'Caixa Físico', icon: 'point_of_sale' }
     ]
   },

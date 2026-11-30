@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { canAccessView, ROLE_DEFAULT_VIEW } from './config/accessControl';
 import { Header } from './components/layout/Header';
@@ -7,6 +7,7 @@ import { MobileNavigation } from './components/layout/MobileNavigation';
 import type { TipoLancamento } from './types';
 import { usePwaInstall } from './hooks/usePwaInstall';
 import { AuthScreen } from './components/auth/AuthScreen';
+import { paymentsDueToday, todayInBrazil } from './utils/paymentReminders';
 
 // Modals
 import { NovoLancamentoModal } from './components/modals/NovoLancamentoModal';
@@ -18,6 +19,7 @@ import { InboxView } from './components/views/InboxView';
 import { PendingReviewView } from './components/views/PendingReviewView';
 import { ReceitasView } from './components/views/ReceitasView';
 import { CaixaFisicoView } from './components/views/CaixaFisicoView';
+import { LembretesPagamentoView } from './components/views/LembretesPagamentoView';
 import { FluxoCaixaView } from './components/views/FluxoCaixaView';
 import { DREGerencialView } from './components/views/DREGerencialView';
 import { PontoEquilibrioView } from './components/views/PontoEquilibrioView';
@@ -31,11 +33,19 @@ import { UsuariosPermissoesView } from './components/views/UsuariosPermissoesVie
 import { ConfiguracoesGeraisView } from './components/views/ConfiguracoesGeraisView';
 
 const MainAppContent: React.FC = () => {
-  const { currentView, currentUser, persistenceStatus, persistenceMessage, retryPersistence } = useApp();
+  const {
+    currentView, setCurrentView, currentUser, persistenceStatus, persistenceMessage, retryPersistence,
+    contasFixas, pagamentosContasFixas, lancamentos, units,
+  } = useApp();
 
   const pwaInstall = usePwaInstall();
   const [newTransaction, setNewTransaction] = useState<TipoLancamento | null>(null);
   const [isUploadOCROpen, setIsUploadOCROpen] = useState(false);
+  const [today, setToday] = useState(() => todayInBrazil());
+  const isAdmin = currentUser?.role === 'ADMIN';
+  const due = useMemo(() => isAdmin
+    ? paymentsDueToday(contasFixas, pagamentosContasFixas, lancamentos, units, today) : null,
+  [isAdmin, contasFixas, pagamentosContasFixas, lancamentos, units, today]);
 
   useEffect(() => {
     setNewTransaction(null);
@@ -43,6 +53,18 @@ const MainAppContent: React.FC = () => {
   }, [currentUser?.id]);
 
   useEffect(() => { window.scrollTo(0, 0); }, [currentView, currentUser?.id]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    const refresh = () => setToday(todayInBrazil());
+    refresh();
+    const timer = window.setInterval(refresh, 30_000);
+    window.addEventListener('focus', refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [isAdmin, currentUser?.id]);
 
   if (!currentUser) {
     return <AuthScreen />;
@@ -66,6 +88,8 @@ const MainAppContent: React.FC = () => {
         return <ReceitasView onOpenNovoLancamentoModal={() => setNewTransaction('DESPESA')} />;
       case 'caixa_fisico':
         return <CaixaFisicoView />;
+      case 'lembretes_pagamento':
+        return due && <LembretesPagamentoView today={today} due={due} />;
       case 'fluxo_caixa':
         return <FluxoCaixaView />;
       case 'dre':
@@ -119,6 +143,20 @@ const MainAppContent: React.FC = () => {
 
         {/* Main View Area */}
         <main className="app-main mx-auto w-full min-w-0 max-w-[1600px] flex-1">
+          {due && currentView !== 'lembretes_pagamento' && (due.fixed.length > 0 || due.boletos.length > 0) && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-950">
+              <div role="status">
+                <p className="text-sm font-bold">Pagamentos com vencimento hoje</p>
+                <p className="mt-0.5 text-xs">
+                  {due.fixed.length} {due.fixed.length === 1 ? 'conta fixa' : 'contas fixas'} · {due.boletos.length} {due.boletos.length === 1 ? 'boleto' : 'boletos'}
+                </p>
+              </div>
+              <button type="button" onClick={() => setCurrentView('lembretes_pagamento')}
+                className="min-h-10 rounded-lg bg-amber-950 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-900">
+                Ver pendências
+              </button>
+            </div>
+          )}
           {renderActiveView()}
         </main>
       </div>
