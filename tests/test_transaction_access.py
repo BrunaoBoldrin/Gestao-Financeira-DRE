@@ -46,6 +46,24 @@ class TransactionAccessTests(unittest.TestCase):
             with self.subTest(target=target), self.assertRaises(PermissionError):
                 merge_user_state(ApplicationState(lancamentos=[{'id':target,'unidade':'Rio Claro','criadoPorId':'finance-a'}]),self.state,self.user)
 
+    def test_credit_installments_persist_with_income_and_expenses_and_clear_for_other_methods(self):
+        incoming = ApplicationState(lancamentos=[
+            {"id": "credit-income", "unidade": "Rio Claro", "tipo": "RECEITA", "formaPagamento": "CARTAO_CREDITO", "parcelasCartaoCredito": 6},
+            {"id": "credit-expense", "unidade": "Rio Claro", "tipo": "DESPESA", "formaPagamento": "CARTAO_CREDITO", "parcelasCartaoCredito": 4},
+            {"id": "legacy-credit", "unidade": "Rio Claro", "formaPagamento": "CARTAO_CREDITO"},
+            {"id": "changed-to-pix", "unidade": "Rio Claro", "formaPagamento": "PIX", "parcelasCartaoCredito": 4},
+        ])
+        saved = merge_user_state(incoming, self.state, self.user)
+        self.assertEqual([entry.get("parcelasCartaoCredito") for entry in saved.lancamentos[:4]], [6, 4, None, None])
+
+    def test_credit_installments_reject_invalid_quantities(self):
+        for value in (0, -1, 2.5, True, "3", 2**53):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                merge_user_state(ApplicationState(lancamentos=[{
+                    "id": "credit", "unidade": "Rio Claro", "formaPagamento": "CARTAO_CREDITO",
+                    "parcelasCartaoCredito": value,
+                }]), self.state, self.user)
+
     def test_edit_never_changes_owner_including_admin_and_legacy(self):
         incoming = self.state.model_copy(deep=True)
         for item in incoming.lancamentos:

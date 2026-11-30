@@ -1,6 +1,8 @@
 import { bankBelongsToUnit, categoryBelongsToUnit, isPhysicalCashAccount } from '../../utils/categoryUnits';
 import { ModalOverlay } from '../common/ModalOverlay';
 import { CalendarInput, MoneyInput } from '../common/MaskedInputs';
+import { CreditInstallmentsInput } from '../common/CreditInstallmentsInput';
+import { readCreditInstallments } from '../../utils/creditInstallments';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import type { Lancamento } from '../../types';
@@ -20,7 +22,7 @@ export const EditarLancamentoModal: React.FC<Props> = ({ item, onClose }) => {
   const [form, setForm] = useState({
     descricao: '', fornecedorCliente: '', categoria: '', centroCusto: '', valor: '',
     dataCompetencia: '', dataVencimento: '', formaPagamento: 'BOLETO' as Lancamento['formaPagamento'],
-    bancoId: '', observacoes: ''
+    bancoId: '', observacoes: '', parcelasCartao: ''
   });
   const [saving, setSaving] = useState(false);
 
@@ -36,7 +38,8 @@ export const EditarLancamentoModal: React.FC<Props> = ({ item, onClose }) => {
       dataVencimento: normalizeDateValue(item.dataVencimento),
       formaPagamento: item.formaPagamento,
       bancoId: item.bancoId || '',
-      observacoes: item.observacoes || ''
+      observacoes: item.observacoes || '',
+      parcelasCartao: item.parcelasCartaoCredito?.toString() ?? ''
     });
   }, [item]);
 
@@ -49,6 +52,7 @@ export const EditarLancamentoModal: React.FC<Props> = ({ item, onClose }) => {
   if (!item) return null;
 
   const set = (key: keyof typeof form, value: string) => setForm((current) => ({ ...current, [key]: value }));
+  const requiresCreditInstallments = item.formaPagamento !== 'CARTAO_CREDITO' || item.parcelasCartaoCredito != null;
   const fieldClass = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#C5A059]';
 
   const submit = async (event: React.FormEvent) => {
@@ -65,12 +69,18 @@ export const EditarLancamentoModal: React.FC<Props> = ({ item, onClose }) => {
     if (!availableCategories.some((category) => category.nome === form.categoria)) {
       showToast('Selecione um plano de contas ativo vinculado à filial deste lançamento.', 'error'); return;
     }
+    const isCredit = form.formaPagamento === 'CARTAO_CREDITO';
+    const parcelasCartaoCredito = isCredit ? readCreditInstallments(form.parcelasCartao) : undefined;
+    if (isCredit && !parcelasCartaoCredito && (form.parcelasCartao !== '' || requiresCreditInstallments)) {
+      showToast('Informe um número inteiro de parcelas maior que zero.', 'error'); return;
+    }
     setSaving(true);
     const changed = updateLancamento(item.id, {
       descricao: form.descricao.trim(), fornecedorCliente: form.fornecedorCliente.trim(),
       categoria: form.categoria, centroCusto: form.centroCusto, valor: value,
       dataCompetencia: form.dataCompetencia, dataVencimento: form.dataVencimento,
       formaPagamento: form.formaPagamento, bancoId: form.bancoId || undefined,
+      parcelasCartaoCredito,
       contaBancaria: availableBanks.find((bank) => bank.id === form.bancoId)?.banco || '',
       observacoes: form.observacoes.trim()
     });
@@ -98,7 +108,14 @@ export const EditarLancamentoModal: React.FC<Props> = ({ item, onClose }) => {
           }}><option value="">Selecione o plano</option>{availableCategories.map((category) => <option key={category.id} value={category.nome}>{category.nome}</option>)}</select></label>
           <label className="text-xs font-bold">Centro de custo<select className={fieldClass} value={form.centroCusto} onChange={(e) => set('centroCusto', e.target.value)}><option value="">Selecione o centro</option>{availableCenters.map((center) => <option key={center.id} value={center.nome}>{center.nome}</option>)}</select></label>
           <label className="text-xs font-bold">Valor (R$)<MoneyInput className={fieldClass} value={form.valor} onValueChange={(value) => set('valor', value)} /></label>
-          <label className="text-xs font-bold">Forma de pagamento<select className={fieldClass} value={form.formaPagamento} onChange={(e) => set('formaPagamento', e.target.value)}>{paymentOptions.map((option) => <option key={option} value={option}>{option.replaceAll('_', ' ')}</option>)}</select></label>
+          <div className="text-xs font-bold">
+            <label htmlFor="edicao-forma">Forma de pagamento</label>
+            <select id="edicao-forma" className={fieldClass} value={form.formaPagamento} onChange={(e) => set('formaPagamento', e.target.value)}>{paymentOptions.map((option) => <option key={option} value={option}>{option.replaceAll('_', ' ')}</option>)}</select>
+          </div>
+          {form.formaPagamento === 'CARTAO_CREDITO' && (
+            <CreditInstallmentsInput value={form.parcelasCartao} onChange={(value) => set('parcelasCartao', value)}
+              required={requiresCreditInstallments} />
+          )}
           <div className="text-xs font-bold">
             <label htmlFor="edicao-competencia">Data de competência</label>
             <CalendarInput id="edicao-competencia" className={fieldClass} value={form.dataCompetencia} onValueChange={(value) => set('dataCompetencia', value)} />

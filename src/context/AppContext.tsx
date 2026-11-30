@@ -1587,15 +1587,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (isFinance && existing.criadoPorId !== currentUser?.id) return false;
     const updated = bindLancamentoToBanco({ ...existing, ...l, criadoPorId: existing.criadoPorId });
     if (!ensurePaidLancamentoHasBanco(updated)) return false;
+    const oldBank = existing.status === 'PAGO' ? resolveBancoForLancamento(existing) : undefined;
+    const samePosting = oldBank && updated.status === 'PAGO' && oldBank.id === updated.bancoId &&
+      balanceDeltaForLancamento(existing) === balanceDeltaForLancamento(updated);
     if (existing.status === 'PAGO') {
-      const oldBank = resolveBancoForLancamento(existing);
       if (!oldBank) {
         showToast('Não foi possível estornar o saldo da conta anterior. Vincule uma conta válida.', 'error');
         return false;
       }
-      adjustBancoBalance(oldBank.id, -balanceDeltaForLancamento(existing), `Estorno da edição de "${existing.descricao}"`);
+      if (!samePosting) adjustBancoBalance(oldBank.id, -balanceDeltaForLancamento(existing), `Estorno da edição de "${existing.descricao}"`);
     }
-    if (updated.status === 'PAGO' && updated.bancoId) {
+    if (!samePosting && updated.status === 'PAGO' && updated.bancoId) {
       adjustBancoBalance(updated.bancoId, balanceDeltaForLancamento(updated), `Edição de "${updated.descricao}"`);
     }
     setLancamentos((prev) => prev.map((item) => (item.id === id ? updated : item)));
@@ -1660,6 +1662,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       bancoId: banco.id,
       contaBancaria: banco.banco,
       formaPagamento: dados.formaPagamento,
+      parcelasCartaoCredito: dados.formaPagamento === 'CARTAO_CREDITO'
+        ? dados.parcelasCartaoCredito ?? existing.parcelasCartaoCredito
+        : undefined,
       dataPagamento: dados.dataPagamento
     };
     if (!ensurePaidLancamentoHasBanco(paidLancamento)) return false;
@@ -1778,6 +1783,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         bancoId: banco.id,
         contaBancaria: banco.banco,
         formaPagamento: dados.formaPagamento,
+        parcelasCartaoCredito: dados.formaPagamento === 'CARTAO_CREDITO' ? dados.parcelasCartaoCredito : undefined,
         unidade: parcelamento.unidade,
         parcelamentoId: parcelamento.id,
         numeroParcela: `${numeroParcela}/${parcelamento.numeroParcelas}`
@@ -1796,7 +1802,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 dataPagamento: dados.dataPagamento,
                 bancoId: banco.id,
                 contaBancaria: banco.banco,
-                formaPagamento: dados.formaPagamento
+                formaPagamento: dados.formaPagamento,
+                parcelasCartaoCredito: dados.formaPagamento === 'CARTAO_CREDITO'
+                  ? dados.parcelasCartaoCredito ?? linkedLancamento?.parcelasCartaoCredito
+                  : undefined
               }
             : c
         );
@@ -2055,6 +2064,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const wasPaid = lancamento.status === 'PAGO';
+    const formaPagamento = wasPaid ? lancamento.formaPagamento : dadosFinal.formaPagamento || lancamento.formaPagamento;
     const dataPagamento = dadosFinal.dataEmissao || new Date().toISOString().substring(0, 10);
     const reconciled: Lancamento = {
       ...lancamento,
@@ -2062,7 +2072,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       dataPagamento: lancamento.dataPagamento || dataPagamento,
       bancoId: wasPaid ? lancamento.bancoId : banco.id,
       contaBancaria: wasPaid ? lancamento.contaBancaria : banco.banco,
-      formaPagamento: wasPaid ? lancamento.formaPagamento : dadosFinal.formaPagamento || lancamento.formaPagamento,
+      formaPagamento,
+      parcelasCartaoCredito: formaPagamento === 'CARTAO_CREDITO'
+        ? (wasPaid ? lancamento.parcelasCartaoCredito ?? dadosFinal.parcelasCartaoCredito
+          : dadosFinal.parcelasCartaoCredito ?? lancamento.parcelasCartaoCredito)
+        : undefined,
       comprovanteUrl: doc.previewUrl || lancamento.comprovanteUrl,
       documentoRef: doc.nomeArquivo,
       cpfCnpjContraparte: dadosFinal.cnpj || lancamento.cpfCnpjContraparte,

@@ -5,6 +5,7 @@ import { SortableTableHeader } from '../common/SortableTableHeader';
 import { useSortableData } from '../../hooks/useSortableData';
 import { getCurrentMonthValue, isDateInRange, normalizeDateValue } from '../../utils/dateRange';
 import { normalizeText } from '../../utils/text';
+import { paymentMethodLabel } from '../../utils/creditInstallments';
 import { LiquidacaoModal } from '../modals/LiquidacaoModal';
 import { EditarLancamentoModal } from '../modals/EditarLancamentoModal';
 import type { Lancamento } from '../../types';
@@ -285,7 +286,7 @@ export const ReceitasView: React.FC<ReceitasViewProps> = ({ onOpenNovoLancamento
                           <div><dt className="font-bold">Filial</dt><dd>{item.unidade || '—'}</dd></div>
                           <div><dt className="font-bold">Categoria</dt><dd>{item.categoria || '—'}</dd></div>
                           <div><dt className="font-bold">Centro de custo</dt><dd>{item.centroCusto || '—'}</dd></div>
-                          <div><dt className="font-bold">Conta / forma de pagamento</dt><dd>{[item.contaBancaria, item.formaPagamento?.replaceAll('_', ' ')].filter(Boolean).join(' · ') || '—'}</dd></div>
+                          <div><dt className="font-bold">Conta / forma de pagamento</dt><dd>{[item.contaBancaria, paymentMethodLabel(item)].filter(Boolean).join(' · ') || '—'}</dd></div>
                         </dl>
                         {item.comprovanteUrl && <a href={item.comprovanteUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center gap-1 font-bold text-blue-700">
                           <span aria-hidden="true" className="material-symbols-outlined">attach_file</span> Abrir anexo
@@ -324,7 +325,7 @@ export const ReceitasView: React.FC<ReceitasViewProps> = ({ onOpenNovoLancamento
                   <td className="p-3 font-bold text-[#0b1c30]">{r.fornecedorCliente}</td>
                   <td className="p-3 font-medium text-gray-800">{r.descricao}</td>
                   <td className="p-3 text-gray-600"><div>{r.categoria}</div><div className="text-[10px] text-gray-400">{r.centroCusto}</div></td>
-                  <td className="p-3 text-gray-600">{r.formaPagamento}</td>
+                  <td className="p-3 text-gray-600">{paymentMethodLabel(r)}</td>
                   <td className="p-3 text-gray-600">{r.contaBancaria}</td>
                   <td className="p-3 text-gray-600">
                     {r.comprovanteUrl ? (
@@ -368,7 +369,8 @@ export const ReceitasView: React.FC<ReceitasViewProps> = ({ onOpenNovoLancamento
           contraparte: lancamentoLiquidacao.fornecedorCliente,
           tipo: lancamentoLiquidacao.tipo,
           valor: lancamentoLiquidacao.valor,
-          unidade: lancamentoLiquidacao.unidade
+          unidade: lancamentoLiquidacao.unidade,
+          parcelasCartaoCredito: lancamentoLiquidacao.parcelasCartaoCredito
         } : null}
         onClose={() => setLancamentoLiquidacao(null)}
         onConfirm={async (dados) => {

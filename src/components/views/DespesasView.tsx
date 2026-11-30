@@ -312,7 +312,8 @@ export const DespesasView: React.FC<DespesasViewProps> = ({ onOpenNovoLancamento
           contraparte: lancamentoLiquidacao.fornecedorCliente,
           tipo: lancamentoLiquidacao.tipo,
           valor: lancamentoLiquidacao.valor,
-          unidade: lancamentoLiquidacao.unidade
+          unidade: lancamentoLiquidacao.unidade,
+          parcelasCartaoCredito: lancamentoLiquidacao.parcelasCartaoCredito
         } : null}
         onClose={() => setLancamentoLiquidacao(null)}
         onConfirm={async (dados) => {
