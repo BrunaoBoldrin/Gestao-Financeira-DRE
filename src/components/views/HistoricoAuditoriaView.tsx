@@ -18,7 +18,7 @@ export const HistoricoAuditoriaView: React.FC = () => {
             Trilha de Auditoria e Histórico de Operações (Audit Trail)
           </h2>
           <p className="text-xs text-gray-500 mt-0.5">
-            Registro cronológico imutável de todas as criações, edições, liquidações e aprovações.
+            Registro cronológico de todas as criações, edições, liquidações e aprovações.
           </p>
         </div>
 
@@ -80,7 +80,7 @@ export const HistoricoAuditoriaView: React.FC = () => {
                       </div>
                     )}
                   </td>
-                  <td className="p-3 font-mono text-gray-400">{log.ip}</td>
+                  <td className="p-3 font-mono text-gray-400">{log.ip && log.ip !== '189.120.45.10' ? log.ip : 'Não registrado'}</td>
                 </tr>
               ))}
             </tbody>

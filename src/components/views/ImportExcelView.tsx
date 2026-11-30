@@ -133,7 +133,7 @@ export const ImportExcelView: React.FC = () => {
     units,
     categorias,
     centrosCusto,
-    fornecedores,
+    fornecedores, fechamentosMensais,
     bancos,
     flushPersistence,
     addAuditLog,
@@ -372,8 +372,10 @@ export const ImportExcelView: React.FC = () => {
       if (typeof rawValor === 'number') {
         numValor = Math.abs(rawValor);
       } else if (typeof rawValor === 'string') {
-        const cleaned = rawValor.replace(/[R$\s]/g, '').replace(/\./g, '').replace(',', '.');
-        numValor = Math.abs(parseFloat(cleaned)) || 0;
+        const text = rawValor.replace(/[R$\s]/g, '');
+        const grouped = /^-?\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/.test(text);
+        const decimal = (grouped ? text.replace(/\./g, '') : text).replace(',', '.');
+        numValor = /^-?\d+(?:\.\d{1,2})?$/.test(decimal) ? Math.abs(Number(decimal)) : 0;
       }
 
       const dataVencimento = parseImportDate(row[mapping.dataVencimento]);
@@ -418,13 +420,14 @@ export const ImportExcelView: React.FC = () => {
       // Find matching DDL prazos
       let prazosDias: number[] = [0];
       const matchedCond = condicoesPagamento.find(c => c.nome.toLowerCase() === condStr.toLowerCase());
-      if (matchedCond) {
+      if (formaFinal === 'BOLETO' && matchedCond) {
         prazosDias = matchedCond.prazosDias;
-      } else if (condStr.includes('/')) {
+      } else if (formaFinal === 'BOLETO' && condStr.includes('/')) {
         const nums = condStr.split('/').map(s => parseInt(s.trim(), 10)).filter(n => !isNaN(n));
         if (nums.length > 0) prazosDias = nums;
       }
 
+      if (fechamentosMensais.some(c => c.status === 'FECHADO' && c.mesAno === dataCompetencia.slice(0, 7))) errors.push('Competência fechada');
       if (!descVal) errors.push('Descrição obrigatória');
       if (numValor <= 0) errors.push('Valor deve ser maior que zero');
       if (!dataVencimento) errors.push('Data de vencimento inválida ou ausente');

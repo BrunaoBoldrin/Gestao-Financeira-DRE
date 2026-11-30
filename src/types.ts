@@ -9,6 +9,7 @@ export type ViewKey =
   | 'caixa_fisico'
   | 'lembretes_pagamento'
   | 'fluxo_caixa'
+  | 'relatorios'
   | 'dre'
   | 'ponto_equilibrio'
   | 'documentos'
@@ -75,6 +76,7 @@ export type TipoDocumentoOCR =
   | 'OUTRO';
 
 export interface Lancamento {
+  operacaoId?: string;
   id: string;
   criadoPorId?: string;
   descricao: string;

@@ -3,9 +3,9 @@ from __future__ import annotations
 import hashlib
 import uuid
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Callable
 
-from psycopg2.extras import RealDictCursor
+from psycopg2.extras import RealDictCursor, execute_values
 
 from .database import ensure_schema, transaction
 from .encryption import decrypt_bytes, decrypt_json, encrypt_bytes, encrypt_json
@@ -34,29 +34,6 @@ COLLECTIONS = (
     "fechamentosMensais",
 )
 SINGLETONS = ("sessaoCaixa", "fechamentoMensal")
-OPERATIONAL_CLEANUP_VERSION = 2
-OPERATIONAL_COLLECTIONS_TO_DELETE = (
-    "units",
-    "bancos",
-    "lancamentos",
-    "parcelamentos",
-    "documentosOCR",
-    "auditLogs",
-    "dreVersions",
-    "fechamentosMensais",
-)
-EMPTY_OPERATIONAL_SINGLETONS: dict[str, dict[str, Any]] = {
-    "sessaoCaixa": {
-        "id": "caixa-fisico-continuo",
-        "movimentacoes": [],
-    },
-    "fechamentoMensal": {
-        "mesAno": "",
-        "status": "ABERTO",
-        "checklist": [],
-        "observacoes": "",
-    },
-}
 
 
 class StateConflictError(RuntimeError):
@@ -103,67 +80,11 @@ def _validated_entities(collection: str, entities: list[dict[str, Any]]) -> list
     return validated
 
 
-def _apply_requested_operational_cleanup() -> bool:
-    """Apply the user-requested production cleanup exactly once."""
-    with transaction() as conn:
-        with conn.cursor(cursor_factory=RealDictCursor) as cursor:
-            cursor.execute(
-                "SELECT pg_advisory_xact_lock(hashtext('rf-operational-cleanup-v2'))"
-            )
-            cursor.execute(
-                "SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = %s) AS applied",
-                (OPERATIONAL_CLEANUP_VERSION,),
-            )
-            if bool(cursor.fetchone()["applied"]):
-                return False
-
-            cursor.execute(
-                "DELETE FROM app_entities WHERE collection = ANY(%s)",
-                (list(OPERATIONAL_COLLECTIONS_TO_DELETE),),
-            )
-            cursor.execute("DELETE FROM document_files")
-            cursor.execute("DELETE FROM auth_login_attempts")
-
-            for state_key, payload in EMPTY_OPERATIONAL_SINGLETONS.items():
-                nonce, ciphertext, key_version = encrypt_json(
-                    payload,
-                    f"app_singletons:{state_key}",
-                )
-                cursor.execute(
-                    """
-                    INSERT INTO app_singletons (
-                        state_key, payload_nonce, payload_ciphertext, key_version, updated_at
-                    )
-                    VALUES (%s, %s, %s, %s, NOW())
-                    ON CONFLICT (state_key) DO UPDATE
-                    SET payload_nonce = EXCLUDED.payload_nonce,
-                        payload_ciphertext = EXCLUDED.payload_ciphertext,
-                        key_version = EXCLUDED.key_version,
-                        updated_at = NOW()
-                    """,
-                    (state_key, nonce, ciphertext, key_version),
-                )
-
-            cursor.execute(
-                """
-                UPDATE application_state_meta
-                SET revision = revision + 1, updated_at = NOW()
-                WHERE singleton = TRUE
-                """
-            )
-            cursor.execute(
-                "INSERT INTO schema_migrations (version) VALUES (%s)",
-                (OPERATIONAL_CLEANUP_VERSION,),
-            )
-    return True
-
-
 def load_application_state() -> tuple[int, ApplicationState | None]:
     ensure_schema()
-    _apply_requested_operational_cleanup()
     with transaction() as conn:
         with conn.cursor(cursor_factory=RealDictCursor) as cursor:
-            cursor.execute("SELECT revision FROM application_state_meta WHERE singleton = TRUE")
+            cursor.execute("SELECT revision FROM application_state_meta WHERE singleton = TRUE FOR SHARE")
             meta = cursor.fetchone()
             revision = int(meta["revision"] if meta else 0)
 
@@ -243,14 +164,14 @@ def save_application_state(
                         encrypted_entities.append(
                             (collection, entity_id, nonce, ciphertext, key_version, position)
                         )
-                    cursor.executemany(
+                    execute_values(cursor,
                         """
                         INSERT INTO app_entities (
                             collection, entity_id, payload_nonce, payload_ciphertext, key_version, position, updated_at
                         )
-                        VALUES (%s, %s, %s, %s, %s, %s, NOW())
+                        VALUES %s
                         """,
-                        encrypted_entities,
+                        encrypted_entities, template="(%s, %s, %s, %s, %s, %s, NOW())",
                     )
 
             for state_key in SINGLETONS:
@@ -285,12 +206,15 @@ def save_application_state(
     return next_revision
 
 
-def store_file(file_name: str, mime_type: str, content: bytes) -> StoredFile:
+def store_file(file_name: str, mime_type: str, content: bytes,
+               on_stored: Callable | None = None) -> StoredFile:
     ensure_schema()
     digest = hashlib.sha256(content).hexdigest()
     file_id = str(uuid.uuid4())
     with transaction() as conn:
         with conn.cursor(cursor_factory=RealDictCursor) as cursor:
+            # Serialize deduplication of the same binary across simultaneous uploads.
+            cursor.execute("SELECT pg_advisory_xact_lock(%s)", (int.from_bytes(bytes.fromhex(digest[:16]), signed=True, byteorder="big"),))
             cursor.execute(
                 """
                 SELECT id::text, size_bytes, sha256, metadata_nonce, metadata_ciphertext, key_version
@@ -307,13 +231,17 @@ def store_file(file_name: str, mime_type: str, content: bytes) -> StoredFile:
                     f"document_files:metadata:{existing['id']}",
                     existing["key_version"],
                 )
-                return StoredFile(
+                stored = StoredFile(
                     id=existing["id"],
                     file_name=metadata["file_name"],
                     mime_type=metadata["mime_type"],
                     size_bytes=existing["size_bytes"],
                     sha256=existing["sha256"],
                 )
+
+                if on_stored:
+                    on_stored(cursor, stored)
+                return stored
 
             metadata_nonce, metadata_ciphertext, key_version = encrypt_json(
                 {"file_name": file_name, "mime_type": mime_type},
@@ -342,7 +270,10 @@ def store_file(file_name: str, mime_type: str, content: bytes) -> StoredFile:
                     key_version,
                 ),
             )
-    return StoredFile(file_id, file_name, mime_type, len(content), digest)
+            stored = StoredFile(file_id, file_name, mime_type, len(content), digest)
+            if on_stored:
+                on_stored(cursor, stored)
+    return stored
 
 
 def fetch_file(file_id: str) -> tuple[StoredFile, bytes] | None:

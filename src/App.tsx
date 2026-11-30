@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { canAccessView, ROLE_DEFAULT_VIEW } from './config/accessControl';
+import { ClinicFilter } from './components/common/ClinicFilter';
 import { Header } from './components/layout/Header';
 import { Sidebar } from './components/layout/Sidebar';
 import { MobileNavigation } from './components/layout/MobileNavigation';
@@ -21,6 +22,7 @@ import { ReceitasView } from './components/views/ReceitasView';
 import { CaixaFisicoView } from './components/views/CaixaFisicoView';
 import { LembretesPagamentoView } from './components/views/LembretesPagamentoView';
 import { FluxoCaixaView } from './components/views/FluxoCaixaView';
+import { RelatoriosView } from './components/views/RelatoriosView';
 import { DREGerencialView } from './components/views/DREGerencialView';
 import { PontoEquilibrioView } from './components/views/PontoEquilibrioView';
 import { DocumentosView } from './components/views/DocumentosView';
@@ -92,6 +94,7 @@ const MainAppContent: React.FC = () => {
         return due && <LembretesPagamentoView today={today} due={due} />;
       case 'fluxo_caixa':
         return <FluxoCaixaView />;
+      case 'relatorios': return <RelatoriosView />;
       case 'dre':
         return <DREGerencialView />;
       case 'ponto_equilibrio':
@@ -118,7 +121,9 @@ const MainAppContent: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#f8f9ff] text-[#0b1c30] flex flex-col font-sans antialiased selection:bg-[#ffdea5] selection:text-[#775a19]">
+    <div className="min-h-screen bg-[#f8f9ff] text-[#0b1c30] flex font-sans antialiased selection:bg-[#ffdea5] selection:text-[#775a19]">
+      <Sidebar />
+      <div className="flex min-w-0 flex-1 flex-col">
       {/* Header */}
       <Header
         onOpenNovoLancamentoModal={() => setNewTransaction('DESPESA')}
@@ -138,8 +143,7 @@ const MainAppContent: React.FC = () => {
       )}
 
       <div className="flex min-w-0 flex-1">
-        {/* Sidebar */}
-        <Sidebar />
+
 
         {/* Main View Area */}
         <main className="app-main mx-auto w-full min-w-0 max-w-[1600px] flex-1">
@@ -157,10 +161,12 @@ const MainAppContent: React.FC = () => {
               </button>
             </div>
           )}
+          {['receitas', 'despesas', 'relatorios', 'cadastros'].includes(currentView) && <ClinicFilter />}
           {renderActiveView()}
         </main>
       </div>
 
+      </div>
       {/* Modals */}
       <MobileNavigation onOpenNew={setNewTransaction} onOpenUpload={() => setIsUploadOCROpen(true)} />
       {newTransaction && <NovoLancamentoModal

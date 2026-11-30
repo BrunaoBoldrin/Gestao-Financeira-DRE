@@ -166,6 +166,13 @@ export const PendingReviewView: React.FC = () => {
     setCentroCusto(centrosCusto.find((item) => item.ativo && item.id === plan?.centroCustoId)?.nome || '');
   }, [categoria, categorias, centrosCusto, unidadeLancamento, units, currentDoc?.id]);
 
+  const processing = documentosOCR.filter((doc) => doc.status === 'PROCESSANDO');
+  if (!currentDoc && processing.length) return <section className="rounded-xl border bg-white p-6" role="status">
+    <h2 className="font-bold">Documentos em leitura</h2>
+    <p className="my-2 text-sm">O servidor recebeu os arquivos. A conferência ficará disponível aqui.</p>
+    <ul className="list-disc pl-5 text-sm">{processing.map((doc) => <li key={doc.id}>{doc.nomeArquivo}</li>)}</ul>
+  </section>;
+
   if (!currentDoc || currentDoc.status !== 'PENDENTE_REVISAO') {
     return (
       <div className="p-12 text-center bg-white rounded-xl border border-[#e5eeff] shadow-xs max-w-lg mx-auto my-10 space-y-4">
@@ -228,8 +235,7 @@ export const PendingReviewView: React.FC = () => {
     if (partyTaxId || data.cpfCnpjPagador || data.cpfCnpjRecebedor) setCnpj(partyTaxId || '');
   };
   const isCredit = formaPagamento === 'CARTAO_CREDITO';
-  const usesSchedule = !isCredit && (impactoDRE === 'DESPESA' || (impactoDRE !== 'RECEITA' && sentido === 'SAIDA'))
-    && payableDocumentTypes.includes(currentDoc.tipo);
+  const usesSchedule = formaPagamento === 'BOLETO' && payableDocumentTypes.includes(currentDoc.tipo);
   const allowMultiple = !currentDoc.totalEntidadesDocumento || Boolean(currentDoc.dadosExtraidos.parcelas?.length);
   const changeSchedule = (rows: ParcelaEditavel[]) => {
     setParcelas(rows);
@@ -466,7 +472,7 @@ export const PendingReviewView: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      {/* Top Document Selector Bar */}
+      {processing.length > 0 && <p role="status" className="rounded-lg border bg-white p-3 text-sm">Em leitura: {processing.map(doc => doc.nomeArquivo).join(', ')}</p>}
       <div className="bg-white p-4 rounded-xl border border-[#e5eeff] shadow-xs flex flex-col sm:flex-row items-center gap-4 lg:gap-6">
         <div className="flex items-center gap-3 sm:max-w-[42%] sm:flex-none">
           <span className="material-symbols-outlined text-[#C5A059] text-2xl">rule</span>

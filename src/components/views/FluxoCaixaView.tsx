@@ -234,11 +234,11 @@ export const FluxoCaixaView: React.FC = () => {
           <p className="text-xs text-gray-500 mt-0.5">Compare previsto, realizado, receitas, despesas e giro financeiro por unidade.</p>
         </div>
         <div className="flex flex-wrap items-end gap-2">
-          <div>
+          <div className="clinic-field">
             <label className="block text-[10px] font-semibold text-gray-600 mb-1">Unidade analisada</label>
             <select value={unidadeFluxo} onChange={(event) => setUnidadeFluxo(event.target.value)} disabled={isFinance} className="px-3 py-2 border border-[#d3e4fe] rounded-lg text-xs font-bold bg-white disabled:bg-gray-100">
               {!isFinance && <option value="Todas as Unidades">Todas as Unidades (Consolidado)</option>}
-              {units.filter((unit) => unit.ativa && (!isFinance || unit.nome === currentUser?.unit)).map((unit) => <option key={unit.id} value={unit.nome}>{unit.nome}</option>)}
+              {units.filter((unit) => unit.id !== 'all' && unit.ativa && (!isFinance || unit.nome === currentUser?.unit)).map((unit) => <option key={unit.id} value={unit.nome}>{unit.nome}</option>)}
             </select>
           </div>
           <div className="flex rounded-lg border border-[#d3e4fe] p-1 bg-[#f8f9ff]">

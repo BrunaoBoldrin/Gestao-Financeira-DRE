@@ -16,6 +16,7 @@ export const VIEW_PERMISSIONS: Record<ViewKey, readonly UserRole[]> = {
   lembretes_pagamento: ADMIN_ONLY,
   fluxo_caixa: AUDIT_ROLES,
   dre: AUDIT_ROLES,
+  relatorios: AUDIT_ROLES,
   ponto_equilibrio: AUDIT_ROLES,
   documentos: AUDIT_ROLES,
   fechamento: AUDIT_ROLES,

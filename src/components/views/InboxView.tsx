@@ -7,6 +7,7 @@ interface InboxViewProps {
 
 export const InboxView: React.FC<InboxViewProps> = ({ onOpenUploadModal }) => {
   const { documentosOCR, setCurrentView, setSelectedDocumentForReviewId } = useApp();
+  const processing = documentosOCR.filter(doc => doc.status === 'PROCESSANDO');
   const pendingDocuments = documentosOCR.filter((doc) => doc.status === 'PENDENTE_REVISAO');
 
   return (
@@ -32,7 +33,7 @@ export const InboxView: React.FC<InboxViewProps> = ({ onOpenUploadModal }) => {
         </button>
       </div>
 
-      {/* Grid of Documents */}
+      {processing.length > 0 && <p role="status" className="rounded-lg border bg-white p-3 text-sm">Em leitura: {processing.map(doc => doc.nomeArquivo).join(', ')}</p>}
       {pendingDocuments.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {pendingDocuments.map((doc) => (
@@ -110,7 +111,7 @@ export const InboxView: React.FC<InboxViewProps> = ({ onOpenUploadModal }) => {
           <div className="w-14 h-14 mx-auto rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center">
             <span className="material-symbols-outlined text-3xl">task_alt</span>
           </div>
-          <h3 className="mt-3 text-sm font-bold text-[#0b1c30]">Nenhum documento pendente</h3>
+          <h3 className="mt-3 text-sm font-bold text-[#0b1c30]">{processing.length ? 'Aguardando a leitura' : 'Nenhum documento pendente'}</h3>
           <p className="mt-1 text-xs text-gray-500">
             Documentos aprovados ou rejeitados permanecem disponíveis na Central de Documentos.
           </p>

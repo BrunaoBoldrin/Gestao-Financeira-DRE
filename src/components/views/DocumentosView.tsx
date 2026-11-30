@@ -5,7 +5,7 @@ import { useSortableData } from '../../hooks/useSortableData';
 import { normalizeDateValue } from '../../utils/dateRange';
 
 export const DocumentosView: React.FC = () => {
-  const { documentosOCR, showToast } = useApp();
+  const { documentosOCR, setCurrentView, setSelectedDocumentForReviewId, canExecuteFinancialActions } = useApp();
   const [searchTerm, setSearchTerm] = useState('');
 
   const filteredDocs = documentosOCR.filter(
@@ -25,7 +25,7 @@ export const DocumentosView: React.FC = () => {
             GED - Central de Documentos & Comprovantes Fiscais
           </h2>
           <p className="text-xs text-gray-500 mt-0.5">
-            Repositório digital com controle de versão, integridade via hash MD5/SHA256 e busca de metadados.
+            Originais enviados para OCR e situação da conferência.
           </p>
         </div>
 
@@ -59,7 +59,7 @@ export const DocumentosView: React.FC = () => {
                 <SortableTableHeader label="Tipo" sortKey="tipo" accessor={(item) => item.tipo} sortConfig={sortConfig} onSort={requestSort} className="p-3" />
                 <SortableTableHeader label="Favorecido" sortKey="fornecedor" accessor={(item) => item.dadosExtraidos.fornecedor} sortConfig={sortConfig} onSort={requestSort} className="p-3" />
                 <SortableTableHeader label="Data Upload" sortKey="data" accessor={(item) => normalizeDateValue(item.dataUpload)} sortConfig={sortConfig} onSort={requestSort} className="p-3" />
-                <SortableTableHeader label="Hash MD5 Integridade" sortKey="hash" accessor={(item) => item.id} sortConfig={sortConfig} onSort={requestSort} className="p-3" />
+                <SortableTableHeader label="Situação" sortKey="hash" accessor={(item) => item.status} sortConfig={sortConfig} onSort={requestSort} className="p-3" />
                 <SortableTableHeader label="Valor Extraído" sortKey="valor" accessor={(item) => item.dadosExtraidos.valorTotal} sortConfig={sortConfig} onSort={requestSort} className="p-3 text-right" />
                 <th className="p-3 text-center">Ações</th>
               </tr>
@@ -79,13 +79,17 @@ export const DocumentosView: React.FC = () => {
                   <td className="p-3 text-gray-700">{doc.dadosExtraidos.fornecedor}</td>
                   <td className="p-3 font-mono text-gray-500">{doc.dataUpload}</td>
                   <td className="p-3 font-mono text-[10px] text-gray-400">
-                    e99a18c428cb38d5f260853678922e03
+                    {({PROCESSANDO: 'Em leitura', PENDENTE_REVISAO: 'A conferir', APROVADO: 'Aprovado', REJEITADO: 'Rejeitado'})[doc.status]}
                   </td>
                   <td className="p-3 text-right font-black text-[#0b1c30]">
                     R$ {doc.dadosExtraidos.valorTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                   </td>
                   <td className="p-3 text-center">
-                    <a
+                    {canExecuteFinancialActions && doc.status === 'PENDENTE_REVISAO' && <button type="button"
+                      className="mr-2 rounded border px-3 py-1 font-semibold" onClick={() => {
+                        setSelectedDocumentForReviewId(doc.id); setCurrentView('pending_review');
+                      }}>Conferir</button>}
+                    {doc.previewUrl && <a
                       href={doc.previewUrl}
                       target="_blank"
                       rel="noreferrer"
@@ -93,7 +97,7 @@ export const DocumentosView: React.FC = () => {
                     >
                       <span className="material-symbols-outlined text-sm">download</span>
                       Download
-                    </a>
+                    </a>}
                   </td>
                 </tr>
               ))}

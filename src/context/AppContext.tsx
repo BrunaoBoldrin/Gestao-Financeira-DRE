@@ -1,7 +1,7 @@
 import { bankBelongsToUnit, findUnit, isPhysicalCashAccount, supplierBelongsToUnit } from '../utils/categoryUnits';
 import { normalizeTaxId, normalizeText } from '../utils/text';
 import { masterFingerprint, type MasterImport } from '../utils/masterWorkbook';
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   User,
   Lancamento,
@@ -186,6 +186,7 @@ interface AppContextType {
   ) => boolean;
   addLancamentoComParcelamento: (l: Omit<Lancamento, 'id' | 'criadoEm'>, numeroParcelas: number) => void;
   addTransferencia: (dados: {
+    operacaoId?: string;
     origemBancoId: string;
     destinoBancoId: string;
     valor: number;
@@ -202,7 +203,7 @@ interface AppContextType {
   addParcelamento: (p: Omit<Parcelamento, 'id' | 'parcelasPagas' | 'status' | 'cronograma'>) => void;
   pagarParcela: (parcelamentoId: string, numeroParcela: number, dados: DadosLiquidacao) => boolean;
   
-  uploadDocumentoOCR: (file: File) => Promise<void>;
+  uploadDocumentoOCR: (file: File) => Promise<boolean>;
   aprovarDocumentoOCR: (docId: string, dadosFinal: DocumentoOCR['dadosExtraidos']) => void;
   conciliarDocumentoOCR: (
     docId: string,
@@ -466,7 +467,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     regrasMaquininha
   ]);
 
-  const applyPersistentSnapshot = useCallback((snapshot: ApplicationStateSnapshot) => {
+  const applyPersistentSnapshot = useCallback((snapshot: ApplicationStateSnapshot, keepView = false) => {
     skipNextSaveRef.current = true;
     const authenticatedUser = authenticatedUserRef.current;
     const storedAuthenticatedUser = authenticatedUser
@@ -496,7 +497,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setLancamentos(snapshot.lancamentos);
     setParcelamentos(snapshot.parcelamentos);
     setDocumentosOCR(snapshot.documentosOCR);
-    setSessaoCaixa(snapshot.sessaoCaixa);
+    setSessaoCaixa({...snapshot.sessaoCaixa, id: snapshot.sessaoCaixa?.id || 'caixa-fisico-continuo',
+      movimentacoes: snapshot.sessaoCaixa?.movimentacoes || []});
     setFechamentoMensal(snapshot.fechamentoMensal);
     setFechamentosMensais(snapshot.fechamentosMensais);
     setAuditLogs(snapshot.auditLogs);
@@ -508,6 +510,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setPagamentosContasFixas(snapshot.pagamentosContasFixas ?? []);
     setRegrasMaquininha(snapshot.regrasMaquininha ?? []);
     setCurrentUserState(effectiveAuthenticatedUser);
+    if (keepView) return;
     setCurrentViewState(effectiveAuthenticatedUser ? ROLE_DEFAULT_VIEW[effectiveAuthenticatedUser.role] : 'overview');
     setSelectedUnitState(
       effectiveAuthenticatedUser && !canAccessAllUnits(effectiveAuthenticatedUser.role)
@@ -624,8 +627,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       let stateToApply: ApplicationStateSnapshot;
       if (stored.empty || !stored.data) {
         stateToApply = {
-          ...INITIAL_APPLICATION_STATE,
-          users: [auth.user]
+          units: [], categorias: [], centrosCusto: [], fornecedores: [], bancos: [], condicoesPagamento: [],
+          lancamentos: [], parcelamentos: [], documentosOCR: [], auditLogs: [], regrasAutomacao: [],
+          dreData: [], dreVersions: [], pontosEquilibrio: [], contasFixas: [], pagamentosContasFixas: [],
+          regrasMaquininha: [], fechamentosMensais: [], sessaoCaixa: {id: 'caixa-fisico-continuo', movimentacoes: []},
+          fechamentoMensal: {mesAno: '', status: 'ABERTO', checklist: []}, users: [auth.user]
         };
         const seeded = await saveApplicationState(
           stored.revision,
@@ -671,6 +677,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setPersistenceMessage(error instanceof Error ? error.message : 'Não foi possível carregar o banco de dados.');
     }
   }, [applyPersistentSnapshot]);
+
+  const refreshFromServer = useCallback(async () => {
+    const owner = authenticatedUserRef.current?.id;
+    const clean = () => hydratedRef.current && owner && owner === authenticatedUserRef.current?.id && !hasUnsavedChangesRef.current;
+    if (!clean()) return;
+    const response = await fetch('/api/state/revision', {cache: 'no-store'});
+    if (!response.ok || !clean() || (await response.json()).revision <= revisionRef.current) return;
+    const stored = await loadApplicationState();
+    if (!clean() || !stored.data || stored.revision <= revisionRef.current) return;
+    revisionRef.current = stored.revision;
+    applyPersistentSnapshot(normalizePersistedFinancialDates(stored.data), true);
+    setMovimentacoesCaixa(stored.movimentacoesCaixa ?? null);
+    setPersistenceMessage(`Dados sincronizados · revisão ${stored.revision}`);
+  }, [applyPersistentSnapshot]);
+
+  const processingOCR = documentosOCR.some((doc) => doc.status === 'PROCESSANDO');
+  useEffect(() => {
+    if (!currentUser) return;
+    const refresh = () => {
+      if (!document.hidden) void refreshFromServer().catch(() => {});
+    };
+    const timer = window.setInterval(refresh, processingOCR ? 2000 : 20000);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [currentUser?.id, processingOCR, refreshFromServer]);
 
   const loginUser = useCallback(async (username: string, password: string) => {
     try {
@@ -731,7 +767,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void hydratePersistence();
   }, [hydratePersistence]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     latestSnapshotRef.current = persistentSnapshot;
     if (!hydratedRef.current) return;
     if (skipNextSaveRef.current) {
@@ -848,10 +884,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     acao: AuditLog['acao'],
     descricao: string,
     valorAnterior?: string,
-    valorNovo?: string
+    valorNovo?: string, eventId?: string
   ) => {
     const newLog: AuditLog = {
-      id: createEntityId('log'),
+      id: eventId || createEntityId('log'),
       dataHora: new Date().toISOString().replace('T', ' ').substring(0, 19),
       usuarioId: currentUser?.id,
       usuario: currentUser ? currentUser.name : 'Sistema / OCR',
@@ -860,7 +896,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       descricao,
       valorAnterior,
       valorNovo,
-      ip: '189.120.45.10'
+      ip: ''
     };
     setAuditLogs((prev) => [newLog, ...prev]);
   };
@@ -1235,9 +1271,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const vencimentos = calculateDueDateSchedule(dataEmissao, prazosDias, primeiroVencimento);
-    const parcelas = options?.parcelas || vencimentos.map((dataVencimento) => ({
+    const totalCentavos = Math.round(dadosBase.valor * 100);
+    const parcelas = options?.parcelas || vencimentos.map((dataVencimento, index) => ({
       dataVencimento,
-      valor: Math.round((dadosBase.valor / vencimentos.length) * 100) / 100
+      valor: (Math.floor(totalCentavos / vencimentos.length) + Number(index < totalCentavos % vencimentos.length)) / 100
     }));
     if (options?.parcelas && (
       parcelas.length === 0 || parcelas.some((item) => !item.dataVencimento || (centsFromAmount(item.valor) ?? 0) <= 0)
@@ -1444,6 +1481,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const addTransferencia = (dados: {
+    operacaoId?: string;
     origemBancoId: string;
     destinoBancoId: string;
     valor: number;
@@ -1530,7 +1568,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     addAuditLog(
       'Transferência de Contas',
       'CRIACAO',
-      `Transferência de R$ ${dados.valor.toFixed(2)} de [${origem.banco}] para [${destino.banco}] (${dados.unidade})${dados.documentoRef ? ` — anexo: ${dados.documentoRef}` : ''}`
+      `Transferência de R$ ${dados.valor.toFixed(2)} de [${origem.banco}] para [${destino.banco}] (${dados.unidade})${dados.documentoRef ? ` — anexo: ${dados.documentoRef}` : ''}`, undefined, undefined, dados.operacaoId
     );
     return true;
   };
@@ -1540,23 +1578,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return JSON.stringify(
       {
         exportedAt: new Date().toISOString(),
-        units,
-        categorias,
-        centrosCusto,
-        fornecedores,
-        bancos,
-        lancamentos,
-        parcelamentos,
-        documentosOCR,
-        sessaoCaixa,
-        fechamentoMensal,
-        fechamentosMensais,
-        dreVersions,
-        pontosEquilibrio,
-        contasFixas,
-        pagamentosContasFixas,
-        regrasMaquininha,
-        auditLogs
+        ...persistentSnapshot
       },
       null,
       2
@@ -1900,196 +1922,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // --- OCR / Documentos ---
   const uploadDocumentoOCR = async (file: File) => {
-    if (!checkFinancialPermission('Upload Documento OCR')) return;
-    const docId = createEntityId('ocr');
-    const normalizedFileName = file.name.toLowerCase();
-    const isPdf = file.type === 'application/pdf' || normalizedFileName.endsWith('.pdf');
-    const isImage = file.type.startsWith('image/') || /\.(png|jpe?g)$/.test(normalizedFileName);
-    
-    // Create preview URL
-    let objectPreviewUrl = '';
+    if (!checkFinancialPermission('Upload Documento OCR')) return false;
+    const form = new FormData();
+    form.append('file', file);
     try {
-      objectPreviewUrl = URL.createObjectURL(file);
-    } catch (e) {
-      console.warn('Could not create object URL for file', e);
-    }
-
-    const initialDoc: DocumentoOCR = {
-      id: docId,
-      nomeArquivo: file.name,
-      tamanho: (file.size / 1024).toFixed(0) + ' KB',
-      tipo: file.name.toLowerCase().includes('extrato')
-        ? 'EXTRATO'
-        : file.name.toLowerCase().includes('comprovante') || file.name.toLowerCase().includes('pix')
-        ? 'COMPROVANTE'
-        : file.name.toLowerCase().includes('recibo')
-        ? 'RECIBO'
-        : file.name.toLowerCase().includes('boleto')
-        ? 'BOLETO'
-        : 'NFE',
-      status: 'PROCESSANDO',
-      confiancaOCR: 0,
-      dataUpload: new Date().toISOString().replace('T', ' ').substring(0, 19),
-      dadosExtraidos: {
-        fornecedor: 'Processando OCR...',
-        cnpj: '...',
-        dataEmissao: new Date().toISOString().substring(0, 10),
-        dataVencimento: new Date(Date.now() + 864000000).toISOString().substring(0, 10),
-        valorTotal: 0,
-        categoria: 'Insumos Médicos & Estéticos',
-        centroCusto: 'Estoque Central'
-      },
-      previewUrl: objectPreviewUrl,
-      previewMimeType: isPdf ? 'application/pdf' : isImage ? file.type || 'image/jpeg' : file.type
-    };
-
-    setDocumentosOCR((prev) => [initialDoc, ...prev]);
-    setSelectedDocumentForReviewId(docId);
-    showToast(`Analisando arquivo "${file.name}" via Motor OCR Inteligente...`, 'info');
-    addAuditLog('Documentos OCR', 'CRIACAO', `Upload de arquivo "${file.name}" para OCR`);
-
-    let storedFile: Partial<Pick<DocumentoOCR, 'previewUrl' | 'hashArquivo'>> = {};
-    try {
-      // Read file content
-      const base64Data = await new Promise<string>((resolve) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve((reader.result as string) || '');
-        reader.onerror = () => resolve('');
-        reader.readAsDataURL(file);
-      });
-
-      let textContent = '';
-      if (file.type.includes('text') || file.name.endsWith('.xml') || file.name.endsWith('.txt')) {
-        textContent = await new Promise<string>((resolve) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve((reader.result as string) || '');
-          reader.onerror = () => resolve('');
-          reader.readAsText(file);
-        });
-      }
-
-      // Call server endpoint
-      const response = await fetch('/api/ocr', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          fileData: base64Data,
-          mimeType: file.type || 'image/png',
-          fileName: file.name,
-          textContent
-        })
-      });
-
-      const result = await response.json().catch(() => null);
-      if (result?.metadados?.previewUrl) {
-        storedFile = {
-          previewUrl: result.metadados.previewUrl,
-          hashArquivo: result.metadados.hashArquivo
-        };
-      }
-      if (!response.ok) {
-        throw new Error(result?.detail || `Falha no OCR (HTTP ${response.status})`);
-      }
-
-      if (result.success && result.dadosExtraidos) {
-        const normalizeExtractedData = (extraidos: any, tipo: DocumentoOCR['tipo']): DocumentoOCR['dadosExtraidos'] => ({
-          fornecedor: (
-            extraidos.sentidoSugerido === 'ENTRADA'
-              ? extraidos.pagador
-              : extraidos.sentidoSugerido === 'SAIDA' && ['COMPROVANTE', 'RECIBO'].includes(tipo)
-                ? extraidos.recebedor
-                : ''
-          ) || extraidos.fornecedor || extraidos.recebedor || extraidos.pagador || 'Contraparte Não Identificada',
-          cnpj: extraidos.cnpj || '',
-          dataEmissao: extraidos.dataEmissao || '',
-          dataCompetencia: extraidos.dataCompetencia || extraidos.dataEmissao || extraidos.dataVencimento || '',
-          dataVencimento: extraidos.dataVencimento || '',
-          valorTotal: typeof extraidos.valorTotal === 'number' ? extraidos.valorTotal : 0,
-          categoria: extraidos.categoria || 'Outras Despesas Operacionais',
-          centroCusto: extraidos.centroCusto || 'Administrativo',
-          observacoes: extraidos.observacoes || '',
-          pagador: extraidos.pagador || '',
-          recebedor: extraidos.recebedor || '',
-          cpfCnpjPagador: extraidos.cpfCnpjPagador || '',
-          cpfCnpjRecebedor: extraidos.cpfCnpjRecebedor || '',
-          documentoNumero: extraidos.documentoNumero || '',
-          linhaDigitavel: extraidos.linhaDigitavel || '',
-          chaveDocumento: extraidos.chaveDocumento || '',
-          identificadorTransacao: extraidos.identificadorTransacao || '',
-          formaPagamento: extraidos.formaPagamento,
-          sentidoSugerido: extraidos.sentidoSugerido || 'A_CONFIRMAR',
-          impactoDRESugerido: extraidos.impactoDRESugerido || 'A_CONFIRMAR',
-          finalidadeSugerida: extraidos.finalidadeSugerida || 'A_CONFIRMAR',
-          parcelaNumero: extraidos.parcelaNumero || '',
-          parcelas: Array.isArray(extraidos.parcelas) ? extraidos.parcelas : [],
-          prazosPagamento: Array.isArray(extraidos.prazosPagamento) ? extraidos.prazosPagamento : [],
-          paginaOrigem: extraidos.paginaOrigem,
-          itens: extraidos.itens || []
-        });
-        const entityResults = Array.isArray(result.entidadesFinanceiras) && result.entidadesFinanceiras.length > 1
-          ? result.entidadesFinanceiras
-          : [{ tipo: result.tipo, dadosExtraidos: result.dadosExtraidos }];
-        const totalEntities = entityResults.length;
-        const extractedDocuments: DocumentoOCR[] = entityResults.map((entity: any, index: number) => ({
-          ...initialDoc,
-          id: totalEntities > 1 ? `${docId}-entidade-${index + 1}` : docId,
-          tipo: entity.tipo || result.tipo || initialDoc.tipo,
-          status: 'PENDENTE_REVISAO',
-          confiancaOCR: result.confiancaOCR ?? 0,
-          dadosExtraidos: normalizeExtractedData(entity.dadosExtraidos || entity, entity.tipo || result.tipo || initialDoc.tipo),
-          previewUrl: result.metadados?.previewUrl || initialDoc.previewUrl,
-          hashArquivo: result.metadados?.hashArquivo,
-          entidadeNumero: totalEntities > 1 ? index + 1 : undefined,
-          totalEntidadesDocumento: totalEntities > 1 ? totalEntities : undefined,
-          documentoOrigemId: totalEntities > 1 ? docId : undefined
-        }));
-
-        setDocumentosOCR((prev) => prev.flatMap((doc) => doc.id === docId ? extractedDocuments : [doc]));
-        setSelectedDocumentForReviewId(extractedDocuments[0].id);
-
-        if (totalEntities > 1) {
-          showToast(
-            `OCR V2 concluiu a leitura e separou ${totalEntities} movimentações para confirmação individual.`,
-            'success'
-          );
-        } else {
-          const extraidos = extractedDocuments[0].dadosExtraidos;
-          showToast(
-            extraidos.valorTotal > 0
-              ? `OCR V2 concluído: R$ ${extraidos.valorTotal.toFixed(2)} (${extraidos.fornecedor}).`
-              : 'OCR V2 concluído. Confira os campos e a classificação financeira.',
-            extraidos.valorTotal > 0 ? 'success' : 'info'
-          );
-        }
-      } else {
-        throw new Error('Retorno inválido do OCR');
-      }
-    } catch (err: any) {
-      console.error('Erro na requisição de OCR:', err);
-      const errorMessage = err instanceof Error ? err.message : 'Falha desconhecida no OCR';
-      setDocumentosOCR((prev) =>
-        prev.map((doc) =>
-          doc.id === docId
-            ? {
-                ...doc,
-                ...storedFile,
-                status: 'PENDENTE_REVISAO',
-                confiancaOCR: 0,
-                dadosExtraidos: {
-                  fornecedor: '',
-                  cnpj: '',
-                  dataEmissao: '',
-                  dataVencimento: '',
-                  valorTotal: 0,
-                  categoria: 'Outras Despesas Operacionais',
-                  centroCusto: 'Administrativo',
-                  observacoes: `OCR não concluído: ${errorMessage}`
-                }
-              }
-            : doc
-        )
-      );
-      showToast(`Não foi possível concluir o OCR: ${errorMessage}`, 'error');
+      if (!(await flushPersistence())) throw new Error('Confirme as alterações anteriores antes de enviar o documento.');
+      const response = await fetch('/api/ocr/inbox', {method: 'POST', body: form});
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.detail || 'Falha no envio.');
+      setSelectedDocumentForReviewId(result.id);
+      showToast(`Arquivo "${file.name}" recebido pelo servidor.`, 'success');
+      await refreshFromServer().catch(() => {});
+      return true;
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Falha ao enviar o arquivo.', 'error');
+      return false;
     }
   };
 

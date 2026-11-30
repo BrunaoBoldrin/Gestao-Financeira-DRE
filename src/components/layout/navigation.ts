@@ -32,6 +32,7 @@ const navigationGroups: { label: string; items: NavigationItem[] }[] = [
     label: 'Controladoria & DRE',
     items: [
       { key: 'fluxo_caixa', label: 'Fluxo de Caixa', icon: 'show_chart' },
+      { key: 'relatorios', label: 'Gráficos e relatórios', icon: 'analytics' },
       { key: 'dre', label: 'DRE Gerencial', icon: 'analytics' },
       { key: 'ponto_equilibrio', label: 'Ponto de Equilíbrio', icon: 'balance' },
       { key: 'documentos', label: 'Documentos (GED)', icon: 'folder_open' },

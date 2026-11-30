@@ -441,6 +441,7 @@ export const DREGerencialView: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <label className="clinic-field">Clínica do relatório
           <select
             value={unidadeDre}
             onChange={(event) => setUnidadeDre(event.target.value)}
@@ -450,9 +451,9 @@ export const DREGerencialView: React.FC = () => {
           >
             {!isFinance && <option value="Todas as Unidades">Todas as Unidades (Consolidado)</option>}
             {units
-              .filter((unit) => unit.ativa && (!isFinance || unit.nome === currentUser?.unit))
+              .filter((unit) => unit.id !== 'all' && unit.ativa && (!isFinance || unit.nome === currentUser?.unit))
               .map((unit) => <option key={unit.id} value={unit.nome}>{unit.nome}</option>)}
-          </select>
+          </select></label>
           <select value={selectedVersionId} onChange={(event) => setSelectedVersionId(event.target.value)} className="px-3 py-2 border border-[#d3e4fe] rounded-lg text-xs font-bold bg-white" aria-label="Versão do DRE">
             <option value="AUTO">Cálculo automático</option>
             {versionsForScope.map((version) => <option key={version.id} value={version.id}>Versão {version.versao} — {new Date(version.criadoEm).toLocaleDateString('pt-BR')}</option>)}
@@ -468,11 +469,11 @@ export const DREGerencialView: React.FC = () => {
             ))}
           </select>
           <button
-            onClick={() => showToast(`Relatório DRE de ${formatCompetencia(selectedMonth)} — ${unidadeDre} exportado em PDF!`, 'success')}
+            onClick={() => window.print()}
             className="px-4 py-2 bg-[#131b2e] text-white rounded-lg text-xs font-bold hover:bg-[#0b1c30] flex items-center gap-1.5 transition shadow-xs"
           >
             <span className="material-symbols-outlined text-base">picture_as_pdf</span>
-            Exportar Relatório PDF
+            Imprimir / salvar PDF
           </button>
         </div>
       </div>

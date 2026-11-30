@@ -37,7 +37,7 @@ function ConfiguracoesAdministrativas() {
     a.download = `backup_royalface_financeiro_${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast('Backup completo baixado com sucesso em JSON!', 'success');
+    showToast('Dados financeiros exportados em JSON.', 'success');
   };
 
   const openAddUnitModal = () => {
@@ -80,7 +80,7 @@ function ConfiguracoesAdministrativas() {
           className="px-4 py-2 bg-[#131b2e] text-white rounded-lg text-xs font-bold hover:bg-[#0b1c30] flex items-center gap-1.5 transition shadow-xs"
         >
           <span className="material-symbols-outlined text-base">download</span>
-          Exportar Backup Completo (JSON)
+          Exportar dados financeiros (JSON)
         </button>
       </div>
 

@@ -36,3 +36,16 @@ test('cash flow uses only actual net on deposit dates and keeps the remainder pr
   const result = resumoVendaCartao([item, { ...item, status: 'CANCELADO' }]);
   assert.deepEqual([result.bruto, result.taxa, result.recebido, result.aReceber, result.taxaEfetiva], [10001, 375, 3100, 6417, 234]);
 });
+
+test('monthly report separates sale competence, actual deposits, outstanding installments and cancellations', () => {
+  const { monthlyHealth } = require('../src/utils/monthlyHealth.ts');
+  const sale = { id:'s', tipo:'RECEITA', categoria:'Serviços', unidade:'Rio Claro',
+    dataCompetencia:'2026-11-30', dataVencimento:'2026-12-01', status:'PENDENTE', valor:100,
+    vendaCartao:{repasses:[{brutoCentavos:5000,taxaCentavos:200,previstoEm:'2026-12-01',
+      recebido:{data:'2026-12-02', liquidoCentavos:4750}}, {brutoCentavos:5000,taxaCentavos:200,previstoEm:'2026-12-20'}]} };
+  const cost = {tipo:'DESPESA', categoria:'Materiais', valor:10, status:'PENDENTE', dataCompetencia:'2026-11-30', dataVencimento:'2026-12-01'};
+  const entries=[sale,cost,{...cost,status:'CANCELADO',valor:123}];
+  const november=monthlyHealth(entries,[],'2026-11'), december=monthlyHealth(entries,[],'2026-12');
+  assert.deepEqual([november.receita,november.resultado,november.margem,november.entradas],[10000,8600,86,0]);
+  assert.deepEqual([december.resultado,december.entradas,december.receber,december.pagar],[0,4750,4800,1000]);
+});

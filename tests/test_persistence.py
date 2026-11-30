@@ -2,10 +2,8 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from backend.persistence import (
-    EMPTY_OPERATIONAL_SINGLETONS,
-    OPERATIONAL_COLLECTIONS_TO_DELETE,
     StateConflictError,
-    _apply_requested_operational_cleanup,
+    load_application_state,
     _validated_entities,
     save_application_state,
 )
@@ -88,12 +86,13 @@ class PersistenceValidationTests(unittest.TestCase):
             fechamentosMensais=[{"id": "fech-2026-08", "mesAno": "2026-08", "status": "EM_REVISAO"}],
         )
 
-        revision = save_application_state(state, expected_revision=12, updated_by="user-1")
+        with patch("backend.persistence.execute_values") as bulk_insert:
+            revision = save_application_state(state, expected_revision=12, updated_by="user-1")
 
         self.assertEqual(revision, 13)
         inserted = {}
-        for call in cursor.executemany.call_args_list:
-            rows = call.args[1]
+        for call in bulk_insert.call_args_list:
+            rows = call.args[2]
             if rows:
                 inserted[rows[0][0]] = rows
         self.assertEqual([row[1] for row in inserted["lancamentos"]], ["manual-1", "ocr-1"])
@@ -125,58 +124,17 @@ class PersistenceValidationTests(unittest.TestCase):
         self.assertFalse(any(sql.startswith("DELETE FROM app_entities") for sql in executed_sql))
 
 
-class RequestedCleanupTests(unittest.TestCase):
-    def test_cleanup_scope_preserves_master_data_and_login(self):
-        self.assertEqual(
-            set(OPERATIONAL_COLLECTIONS_TO_DELETE),
-            {
-                "units",
-                "bancos",
-                "lancamentos",
-                "parcelamentos",
-                "documentosOCR",
-                "auditLogs",
-                "dreVersions",
-                "fechamentosMensais",
-            },
-        )
-        self.assertTrue(
-            {"categorias", "centrosCusto", "fornecedores", "condicoesPagamento", "users", "regrasAutomacao", "dreData"}.isdisjoint(
-                OPERATIONAL_COLLECTIONS_TO_DELETE
-            )
-        )
-        self.assertEqual(EMPTY_OPERATIONAL_SINGLETONS["sessaoCaixa"]["movimentacoes"], [])
-        self.assertEqual(EMPTY_OPERATIONAL_SINGLETONS["fechamentoMensal"]["status"], "ABERTO")
-
-    @patch("backend.persistence.encrypt_json")
+class RestoreReadTests(unittest.TestCase):
+    @patch("backend.persistence.ensure_schema")
     @patch("backend.persistence.transaction")
-    def test_cleanup_deletes_operations_once_and_marks_migration(self, transaction_mock, encrypt_mock):
-        cursor = MagicMock()
-        cursor.fetchone.return_value = {"applied": False}
-        connection = MagicMock()
-        connection.cursor.return_value.__enter__.return_value = cursor
-        transaction_mock.return_value.__enter__.return_value = connection
-        encrypt_mock.return_value = (b"nonce", b"ciphertext", 1)
-
-        self.assertTrue(_apply_requested_operational_cleanup())
-
-        executed_sql = [" ".join(call.args[0].split()) for call in cursor.execute.call_args_list]
-        self.assertIn("DELETE FROM app_entities WHERE collection = ANY(%s)", executed_sql)
-        self.assertIn("DELETE FROM document_files", executed_sql)
-        self.assertIn("DELETE FROM auth_login_attempts", executed_sql)
-        self.assertTrue(any(sql.startswith("INSERT INTO schema_migrations") for sql in executed_sql))
-
-    @patch("backend.persistence.transaction")
-    def test_cleanup_is_not_repeated_after_migration_marker(self, transaction_mock):
-        cursor = MagicMock()
-        cursor.fetchone.return_value = {"applied": True}
-        connection = MagicMock()
-        connection.cursor.return_value.__enter__.return_value = cursor
-        transaction_mock.return_value.__enter__.return_value = connection
-
-        self.assertFalse(_apply_requested_operational_cleanup())
-        executed_sql = [" ".join(call.args[0].split()) for call in cursor.execute.call_args_list]
-        self.assertFalse(any(sql.startswith("DELETE FROM") for sql in executed_sql))
+    def test_reading_a_restored_database_only_performs_selects(self, tx, ensure):
+        cursor = tx.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value
+        cursor.fetchone.return_value = {"revision": 42}
+        cursor.fetchall.return_value = []
+        self.assertEqual(load_application_state(), (42, None))
+        statements = [c.args[0].strip().upper() for c in cursor.execute.call_args_list]
+        self.assertTrue(statements)
+        self.assertTrue(all(sql.startswith("SELECT") for sql in statements))
 
 
 if __name__ == "__main__":
