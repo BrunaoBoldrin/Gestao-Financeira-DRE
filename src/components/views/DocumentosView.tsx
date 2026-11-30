@@ -5,8 +5,33 @@ import { useSortableData } from '../../hooks/useSortableData';
 import { normalizeDateValue } from '../../utils/dateRange';
 
 export const DocumentosView: React.FC = () => {
-  const { documentosOCR, setCurrentView, setSelectedDocumentForReviewId, canExecuteFinancialActions } = useApp();
+  const { documentosOCR, showToast, setCurrentView, setSelectedDocumentForReviewId, canExecuteFinancialActions } = useApp();
   const [searchTerm, setSearchTerm] = useState('');
+
+  const [downloading, setDownloading] = useState<string | null>(null);
+  const hasOriginal = (url?: string) => /^\/api\/files\/[0-9a-f-]{36}$/i.test(url || '');
+  const downloadOriginal = async (doc: typeof documentosOCR[number]) => {
+    if (downloading || !hasOriginal(doc.previewUrl)) return;
+    setDownloading(doc.id);
+    try {
+      const response = await fetch(doc.previewUrl + '?download=true', {credentials: 'same-origin', cache: 'no-store'});
+      if (!response.ok || !response.headers.get('Content-Disposition')?.startsWith('attachment')) {
+        throw new Error(response.status === 401 ? 'Entre novamente para baixar o original.' : 'O servidor não conseguiu entregar o original.');
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = doc.nomeArquivo;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Falha ao baixar o original.', 'error');
+    } finally {
+      setDownloading(null);
+    }
+  };
 
   const filteredDocs = documentosOCR.filter(
     (d) =>
@@ -89,15 +114,12 @@ export const DocumentosView: React.FC = () => {
                       className="mr-2 rounded border px-3 py-1 font-semibold" onClick={() => {
                         setSelectedDocumentForReviewId(doc.id); setCurrentView('pending_review');
                       }}>Conferir</button>}
-                    {doc.previewUrl && <a
-                      href={doc.previewUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="px-3 py-1 bg-[#131b2e] text-white rounded text-[11px] font-bold hover:bg-[#0b1c30] transition inline-flex items-center gap-1"
-                    >
-                      <span className="material-symbols-outlined text-sm">download</span>
-                      Download
-                    </a>}
+                    {hasOriginal(doc.previewUrl) ? <button type="button" disabled={Boolean(downloading)}
+                      onClick={() => void downloadOriginal(doc)}
+                      className="px-3 py-1 bg-[#131b2e] text-white rounded text-[11px] font-bold hover:bg-[#0b1c30] transition inline-flex items-center gap-1">
+                      <span aria-hidden="true" className="material-symbols-outlined text-sm">download</span>
+                      {downloading === doc.id ? 'Baixando…' : 'Baixar original'}
+                    </button> : <span className="text-xs text-slate-600">Original indisponível</span>}
                   </td>
                 </tr>
               ))}
