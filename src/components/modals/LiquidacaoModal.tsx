@@ -1,6 +1,8 @@
 import { bankBelongsToUnit, isPhysicalCashAccount } from '../../utils/categoryUnits';
 import { ModalOverlay } from '../common/ModalOverlay';
 import { CalendarInput } from '../common/MaskedInputs';
+import { CreditInstallmentsInput } from '../common/CreditInstallmentsInput';
+import { readCreditInstallments } from '../../utils/creditInstallments';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import type { DadosLiquidacao, Lancamento } from '../../types';
@@ -11,6 +13,7 @@ export interface ItemLiquidacao {
   tipo: Lancamento['tipo'];
   valor: number;
   unidade: string;
+  parcelasCartaoCredito?: number;
 }
 
 interface LiquidacaoModalProps {
@@ -37,6 +40,7 @@ export const LiquidacaoModal: React.FC<LiquidacaoModalProps> = ({ item, onClose,
   const [bancoId, setBancoId] = useState('');
   const [formaPagamento, setFormaPagamento] = useState<Lancamento['formaPagamento'] | ''>('');
   const [dataPagamento, setDataPagamento] = useState('');
+  const [parcelasCartao, setParcelasCartao] = useState('1');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const availableBanks = useMemo(
@@ -50,20 +54,23 @@ export const LiquidacaoModal: React.FC<LiquidacaoModalProps> = ({ item, onClose,
     if (!item) return;
     setBancoId('');
     setFormaPagamento('');
+    setParcelasCartao(item.parcelasCartaoCredito?.toString() ?? '1');
     setDataPagamento(new Date().toISOString().substring(0, 10));
   }, [item]);
 
   if (!item) return null;
 
   const isReceipt = item.tipo === 'RECEITA';
-  const canConfirm = Boolean(selectedBank && formaPagamento && dataPagamento);
+  const isCredit = formaPagamento === 'CARTAO_CREDITO';
+  const parcelasCartaoCredito = isCredit ? readCreditInstallments(parcelasCartao) : undefined;
+  const canConfirm = Boolean(selectedBank && formaPagamento && dataPagamento && (!isCredit || parcelasCartaoCredito));
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!canConfirm || !formaPagamento || isSubmitting) return;
     setIsSubmitting(true);
     try {
-      await onConfirm({ bancoId, formaPagamento, dataPagamento });
+      await onConfirm({ bancoId, formaPagamento, dataPagamento, parcelasCartaoCredito });
     } finally {
       setIsSubmitting(false);
     }
@@ -105,10 +112,11 @@ export const LiquidacaoModal: React.FC<LiquidacaoModalProps> = ({ item, onClose,
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-bold text-gray-700">
+            <label htmlFor="liquidacao-conta" className="mb-1 block text-xs font-bold text-gray-700">
               {isReceipt ? 'Conta de destino *' : 'Conta utilizada no pagamento *'}
             </label>
             <select
+              id="liquidacao-conta"
               value={selectedBank?.id ?? ''}
               onChange={(event) => setBancoId(event.target.value)}
               className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-xs font-semibold text-[#0b1c30] focus:border-[#C5A059] focus:outline-none focus:ring-2 focus:ring-[#C5A059]/20"
@@ -130,10 +138,11 @@ export const LiquidacaoModal: React.FC<LiquidacaoModalProps> = ({ item, onClose,
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-bold text-gray-700">
+              <label htmlFor="liquidacao-forma" className="mb-1 block text-xs font-bold text-gray-700">
                 {isReceipt ? 'Forma de recebimento *' : 'Forma de pagamento *'}
               </label>
               <select
+                id="liquidacao-forma"
                 value={formaPagamento}
                 onChange={(event) => setFormaPagamento(event.target.value as Lancamento['formaPagamento'] | '')}
                 className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-xs font-semibold text-[#0b1c30] focus:border-[#C5A059] focus:outline-none focus:ring-2 focus:ring-[#C5A059]/20"
@@ -156,7 +165,7 @@ export const LiquidacaoModal: React.FC<LiquidacaoModalProps> = ({ item, onClose,
               />
             </div>
           </div>
-
+          {isCredit && <CreditInstallmentsInput value={parcelasCartao} onChange={setParcelasCartao} required />}
 
         </div>
 

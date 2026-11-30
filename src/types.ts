@@ -100,6 +100,7 @@ export interface Lancamento {
   documentoConciliadoId?: string;
   parcelamentoId?: string;
   numeroParcela?: string;
+  parcelasCartaoCredito?: number;
   formaPagamento: 'PIX' | 'BOLETO' | 'CARNE' | 'CARTAO_CREDITO' | 'CARTAO_DEBITO' | 'DINHEIRO' | 'TRANSFERENCIA';
   unidade: string;
   observacoes?: string;
@@ -109,6 +110,7 @@ export interface Lancamento {
 export interface DadosLiquidacao {
   bancoId: string;
   formaPagamento: Lancamento['formaPagamento'];
+  parcelasCartaoCredito?: number;
   dataPagamento: string;
 }
 
@@ -138,6 +140,7 @@ export interface Parcelamento {
     bancoId?: string;
     contaBancaria?: string;
     formaPagamento?: Lancamento['formaPagamento'];
+    parcelasCartaoCredito?: number;
   }[];
 }
 
@@ -175,6 +178,7 @@ export interface DocumentoOCR {
     chaveDocumento?: string;
     identificadorTransacao?: string;
     formaPagamento?: Lancamento['formaPagamento'];
+    parcelasCartaoCredito?: number;
     sentidoSugerido?: SentidoFinanceiro;
     impactoDRESugerido?: ImpactoDRE;
     finalidadeSugerida?: FinalidadeFinanceira;

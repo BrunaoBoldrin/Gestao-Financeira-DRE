@@ -152,6 +152,12 @@ def merge_user_state(incoming: ApplicationState, previous: ApplicationState | No
             existing = old.get(item.get("id"))
             if finance and ((existing is not None and not owns(existing, user)) or item.get("unidade") != user.get("unit")):
                 raise PermissionError("Acesso permitido somente às suas movimentações na sua unidade.")
+            if collection == "lancamentos" and "parcelasCartaoCredito" in item:
+                installments = item.get("parcelasCartaoCredito")
+                if item.get("formaPagamento") != "CARTAO_CREDITO" or installments is None:
+                    item.pop("parcelasCartaoCredito")
+                elif type(installments) is not int or not 1 <= installments <= 2**53 - 1:
+                    raise ValueError("Informe um número inteiro de parcelas do cartão de crédito maior que zero.")
             # The authenticated session is authoritative; editing never transfers ownership.
             if existing is not None:
                 item.pop("criadoPorId", None)

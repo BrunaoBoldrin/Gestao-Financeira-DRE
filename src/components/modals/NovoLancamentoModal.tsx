@@ -1,6 +1,8 @@
 import { bankBelongsToUnit, findUnit, isPhysicalCashAccount, supplierBelongsToUnit } from '../../utils/categoryUnits';
 import { CadastroSearch } from '../common/CadastroSearch';
 import { CalendarInput, MoneyInput } from '../common/MaskedInputs';
+import { CreditInstallmentsInput } from '../common/CreditInstallmentsInput';
+import { readCreditInstallments } from '../../utils/creditInstallments';
 import { formatTaxId } from '../../utils/text';
 import { ModalOverlay } from '../common/ModalOverlay';
 import { NovoClienteModal } from './NovoClienteModal';
@@ -54,6 +56,7 @@ export const NovoLancamentoModal: React.FC<NovoLancamentoModalProps> = ({
   const [bancoId, setBancoId] = useState('');
   const [unidade, setUnidade] = useState(selectedUnit === 'Todas as Unidades' ? '' : selectedUnit);
   const [formaPagamento, setFormaPagamento] = useState<'PIX' | 'BOLETO' | 'CARNE' | 'CARTAO_CREDITO' | 'CARTAO_DEBITO' | 'DINHEIRO' | 'TRANSFERENCIA'>('BOLETO');
+  const [parcelasCartao, setParcelasCartao] = useState('1');
   const [status, setStatus] = useState<StatusLancamento>('PENDENTE');
   const [contaDestinoBancoId, setContaDestinoBancoId] = useState('');
   const [anexo, setAnexo] = useState<File | null>(null);
@@ -97,6 +100,8 @@ export const NovoLancamentoModal: React.FC<NovoLancamentoModalProps> = ({
   const selectedPlan = defaultExpensePlan || plans.find((item) => item.id === categoria);
   const defaultCenter = activeCenters.find((item) => item.id === selectedPlan?.centroCustoId);
   const isTransfer = formaPagamento === 'TRANSFERENCIA';
+  const isCredit = formaPagamento === 'CARTAO_CREDITO';
+  const usesDDL = tipo === 'DESPESA' && !isCredit;
   const availableBanks = bancos.filter((banco) =>
     banco.ativo && bankBelongsToUnit(banco, targetUnit, units) &&
     (isTransfer || isPhysicalCashAccount(banco) === (formaPagamento === 'DINHEIRO'))
@@ -175,6 +180,10 @@ export const NovoLancamentoModal: React.FC<NovoLancamentoModalProps> = ({
     if (isSubmitting) return;
     if (!targetUnit) { showToast('Selecione uma filial ativa para continuar.', 'error'); return; }
     if (!Number.isFinite(numVal) || numVal <= 0) { showToast('Informe um valor maior que zero.', 'error'); return; }
+    const parcelasCartaoCredito = isCredit ? readCreditInstallments(parcelasCartao) : undefined;
+    if (isCredit && !parcelasCartaoCredito) {
+      showToast('Informe um número inteiro de parcelas maior que zero.', 'error'); return;
+    }
 
     if (!isTransfer && tipo === 'DESPESA' && !selectedParty) {
       showToast('Selecione um favorecido cadastrado na lista.', 'error'); return;
@@ -254,13 +263,14 @@ export const NovoLancamentoModal: React.FC<NovoLancamentoModalProps> = ({
       bancoId: selectedBank?.id,
       contaBancaria: selectedBank?.banco || '',
       formaPagamento,
+      parcelasCartaoCredito,
       unidade: targetUnit,
       comprovanteUrl,
       documentoRef: anexo?.name,
       impactoDRE: tipo
     };
 
-    const created = tipo === 'DESPESA'
+    const created = usesDDL
       ? addLancamentoComDDL(payload, dataEmissao, prazos)
       : addLancamento(payload);
     if (!created) { setIsSubmitting(false); return; }
@@ -441,7 +451,7 @@ export const NovoLancamentoModal: React.FC<NovoLancamentoModalProps> = ({
           </div>
 
           {/* DDL Payment Condition Selector for Expenses */}
-          {tipo === 'DESPESA' ? (
+          {usesDDL ? (
             <div className="bg-[#f8f9ff] border border-[#C5A059]/40 p-3.5 rounded-lg space-y-2.5">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-bold text-[#0b1c30] flex items-center gap-1.5">
@@ -565,6 +575,8 @@ export const NovoLancamentoModal: React.FC<NovoLancamentoModalProps> = ({
                 <option value="TRANSFERENCIA">Transferência entre contas</option>
               </select>
             </div>
+
+            {isCredit && <CreditInstallmentsInput value={parcelasCartao} onChange={setParcelasCartao} required />}
 
             <div>
               <label htmlFor="manual-conta" className="block text-xs font-semibold text-gray-700 mb-1">

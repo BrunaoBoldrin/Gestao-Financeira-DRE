@@ -7,6 +7,8 @@ import { useSortableData } from '../../hooks/useSortableData';
 import { buildPaymentSchedule, centsFromAmount, type ParcelaEditavel, paymentTotal, readPaymentSchedule } from '../../utils/paymentSchedule';
 import { OcrPaymentSchedule } from '../common/OcrPaymentSchedule';
 import { CalendarInput, MoneyInput, TaxIdInput } from '../common/MaskedInputs';
+import { CreditInstallmentsInput } from '../common/CreditInstallmentsInput';
+import { readCreditInstallments } from '../../utils/creditInstallments';
 import { FinalidadeFinanceira, ImpactoDRE, Lancamento, SentidoFinanceiro } from '../../types';
 import { findDuplicateDocumentByHash, findFinancialMatches } from '../../utils/financialMatching';
 
@@ -55,6 +57,7 @@ export const PendingReviewView: React.FC = () => {
   const [differenceConfirmed, setDifferenceConfirmed] = useState(false);
   const [bancoId, setBancoId] = useState('');
   const [formaPagamento, setFormaPagamento] = useState<Lancamento['formaPagamento']>('BOLETO');
+  const [parcelasCartao, setParcelasCartao] = useState('');
   const [observacoes, setObservacoes] = useState('');
   const [unidade, setUnidade] = useState('');
   const [sentido, setSentido] = useState<SentidoFinanceiro>('A_CONFIRMAR');
@@ -99,6 +102,7 @@ export const PendingReviewView: React.FC = () => {
             ? 'PIX'
             : 'TRANSFERENCIA')
       );
+      setParcelasCartao(data.parcelasCartaoCredito?.toString() ?? '');
       setSentido(currentDoc.dadosExtraidos.sentidoSugerido || 'A_CONFIRMAR');
       setImpactoDRE(currentDoc.dadosExtraidos.impactoDRESugerido || 'A_CONFIRMAR');
       setFinalidade(currentDoc.dadosExtraidos.finalidadeSugerida || 'A_CONFIRMAR');
@@ -223,7 +227,8 @@ export const PendingReviewView: React.FC = () => {
     if (partyName) setFornecedor(partyName);
     if (partyTaxId || data.cpfCnpjPagador || data.cpfCnpjRecebedor) setCnpj(partyTaxId || '');
   };
-  const usesSchedule = (impactoDRE === 'DESPESA' || (impactoDRE !== 'RECEITA' && sentido === 'SAIDA'))
+  const isCredit = formaPagamento === 'CARTAO_CREDITO';
+  const usesSchedule = !isCredit && (impactoDRE === 'DESPESA' || (impactoDRE !== 'RECEITA' && sentido === 'SAIDA'))
     && payableDocumentTypes.includes(currentDoc.tipo);
   const allowMultiple = !currentDoc.totalEntidadesDocumento || Boolean(currentDoc.dadosExtraidos.parcelas?.length);
   const changeSchedule = (rows: ParcelaEditavel[]) => {
@@ -300,6 +305,11 @@ export const PendingReviewView: React.FC = () => {
       return;
     }
 
+    const parcelasCartaoCredito = isCredit ? readCreditInstallments(parcelasCartao) : undefined;
+    if (isCredit && parcelasCartao && !parcelasCartaoCredito) {
+      showToast('Informe um número inteiro de parcelas maior que zero.', 'error');
+      return;
+    }
     const approvedSchedule = usesSchedule && acaoFinanceira === 'CRIAR_NOVO' ? readPaymentSchedule(parcelas) : null;
     if (usesSchedule && acaoFinanceira === 'CRIAR_NOVO' && !approvedSchedule) {
       showToast('Informe um vencimento válido e um valor maior que zero para cada boleto.', 'error');
@@ -335,6 +345,7 @@ export const PendingReviewView: React.FC = () => {
       chaveDocumento: currentDoc.dadosExtraidos.chaveDocumento,
       identificadorTransacao: currentDoc.dadosExtraidos.identificadorTransacao,
       formaPagamento,
+      parcelasCartaoCredito,
       sentidoSugerido: sentido,
       impactoDRESugerido: impactoDRE,
       finalidadeSugerida: finalidade,
@@ -398,6 +409,7 @@ export const PendingReviewView: React.FC = () => {
       bancoId: banco.id,
       contaBancaria: banco.banco,
       formaPagamento,
+      parcelasCartaoCredito,
       unidade: unidadeLancamento,
       observacoes: dadosFinais.observacoes || `Processado via OCR V2 (${currentDoc.confiancaOCR}% confiança)`,
       comprovanteUrl: currentDoc.previewUrl,
@@ -664,8 +676,9 @@ export const PendingReviewView: React.FC = () => {
                 )}
               </div>
               <div>
-                <label className="block text-[11px] font-semibold text-gray-700 mb-1">Forma de pagamento *</label>
+                <label htmlFor="ocr-forma-pagamento" className="block text-[11px] font-semibold text-gray-700 mb-1">Forma de pagamento *</label>
                 <select
+                  id="ocr-forma-pagamento"
                   value={formaPagamento}
                   onChange={(e) => setFormaPagamento(e.target.value as Lancamento['formaPagamento'])}
                   className="w-full px-3 py-1.5 border border-gray-300 rounded-md text-xs bg-white font-semibold"
@@ -679,6 +692,7 @@ export const PendingReviewView: React.FC = () => {
                   <option value="TRANSFERENCIA">Transferência</option>
                 </select>
               </div>
+              {isCredit && <CreditInstallmentsInput value={parcelasCartao} onChange={setParcelasCartao} />}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
