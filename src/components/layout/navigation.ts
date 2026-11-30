@@ -43,7 +43,6 @@ const navigationGroups: { label: string; items: NavigationItem[] }[] = [
     label: 'Sistema & auditoria',
     items: [
       { key: 'cadastros', label: 'Cadastros', icon: 'list_alt' },
-      { key: 'automacoes', label: 'Automações', icon: 'smart_toy' },
       { key: 'historico', label: 'Histórico & Auditoria', icon: 'history' },
       { key: 'usuarios', label: 'Usuários & Permissões', icon: 'manage_accounts' },
       { key: 'configuracoes', label: 'Configurações', icon: 'settings' }

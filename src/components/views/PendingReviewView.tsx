@@ -460,7 +460,7 @@ export const PendingReviewView: React.FC = () => {
       const saved = await flushPersistence();
       showToast(
         saved
-          ? `Documento "${currentDoc.nomeArquivo}" rejeitado e salvo.`
+          ? `Documento "${currentDoc.nomeArquivo}" rejeitado e retirado do GED.`
           : 'A rejeição ainda não foi confirmada. Use “Tentar salvar” antes de sair.',
         saved ? 'success' : 'error'
       );

@@ -29,7 +29,6 @@ import { DocumentosView } from './components/views/DocumentosView';
 import { FechamentoMensalView } from './components/views/FechamentoMensalView';
 import { CadastrosView } from './components/views/CadastrosView';
 import { ImportExcelView } from './components/views/ImportExcelView';
-import { AutomacoesView } from './components/views/AutomacoesView';
 import { HistoricoAuditoriaView } from './components/views/HistoricoAuditoriaView';
 import { UsuariosPermissoesView } from './components/views/UsuariosPermissoesView';
 import { ConfiguracoesGeraisView } from './components/views/ConfiguracoesGeraisView';
@@ -107,8 +106,6 @@ const MainAppContent: React.FC = () => {
         return <CadastrosView />;
       case 'import_excel':
         return <ImportExcelView />;
-      case 'automacoes':
-        return <AutomacoesView />;
       case 'historico':
         return <HistoricoAuditoriaView />;
       case 'usuarios':

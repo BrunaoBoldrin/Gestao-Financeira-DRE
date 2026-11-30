@@ -22,7 +22,7 @@ export const VIEW_PERMISSIONS: Record<ViewKey, readonly UserRole[]> = {
   fechamento: AUDIT_ROLES,
   historico: AUDIT_ROLES,
   cadastros: ADMIN_ONLY,
-  automacoes: ADMIN_ONLY,
+  automacoes: [],
   usuarios: ADMIN_ONLY,
   configuracoes: ALL_ROLES
 };

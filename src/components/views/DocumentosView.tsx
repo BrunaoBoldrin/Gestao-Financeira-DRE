@@ -33,10 +33,11 @@ export const DocumentosView: React.FC = () => {
     }
   };
 
-  const filteredDocs = documentosOCR.filter(
-    (d) =>
-      d.nomeArquivo.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      d.dadosExtraidos.fornecedor.toLowerCase().includes(searchTerm.toLowerCase())
+  const term = searchTerm.trim().toLowerCase();
+  const filteredDocs = documentosOCR.filter((doc) =>
+    doc.status !== 'REJEITADO' && (
+      doc.nomeArquivo.toLowerCase().includes(term) || doc.dadosExtraidos.fornecedor.toLowerCase().includes(term)
+    )
   );
   const { sortedItems: sortedDocs, sortConfig, requestSort } = useSortableData(filteredDocs);
 
@@ -90,6 +91,11 @@ export const DocumentosView: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
+              {sortedDocs.length === 0 && (
+                <tr><td colSpan={7} className="p-5 text-center text-gray-500">
+                  {term ? 'Nenhum documento encontrado para esta busca.' : 'Nenhum documento no GED.'}
+                </td></tr>
+              )}
               {sortedDocs.map((doc) => (
                 <tr key={doc.id} className="hover:bg-gray-50 transition">
                   <td className="p-3 font-bold text-[#0b1c30] flex items-center gap-2">
