@@ -223,13 +223,13 @@ export const OverviewView: React.FC = () => {
 
           <div className="grid min-w-0 grid-cols-2 items-end gap-2.5 [&>div]:min-w-0 [&_input]:w-full [&_select]:w-full">
             <div className="clinic-field">
-              <label className="mb-1 block text-xs font-semibold text-amber-950">Clínica</label>
-              <select
+              <label className="mb-1 block text-xs font-semibold text-gray-300" htmlFor="overview-clinic">Clínica</label>
+              <select id="overview-clinic"
                 value={selectedUnit}
                 onChange={(event) => setSelectedUnit(event.target.value)}
                 disabled={isFinance}
                 title={isFinance ? 'Perfil Financeiro limitado à unidade cadastrada' : undefined}
-                className="px-3 py-2 border border-[#d3e4fe] rounded-lg text-xs font-bold text-[#0b1c30] bg-white focus:ring-2 focus:ring-[#C5A059] disabled:bg-gray-100 disabled:text-gray-500 disabled:cursor-not-allowed min-w-0"
+                className="px-3 py-2 border border-[#d3e4fe] rounded-lg text-xs font-bold text-[#0b1c30] bg-white focus:ring-2 focus:ring-slate-400 disabled:bg-gray-100 disabled:text-gray-500 disabled:cursor-not-allowed min-w-0"
               >
                 {!isFinance && <option value="Todas as Unidades">Todas</option>}
                 {units.filter((unit) =>
