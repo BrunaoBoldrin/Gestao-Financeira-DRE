@@ -2034,7 +2034,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const rejeitarDocumentoOCR = (docId: string) => {
     if (!checkFinancialPermission('Rejeitar Documento OCR')) return;
     setDocumentosOCR((prev) =>
-      prev.map((d) => (d.id === docId ? { ...d, status: 'REJEITADO' } : d))
+      prev.map((doc) => doc.id === docId && doc.status === 'PENDENTE_REVISAO'
+        ? { ...doc, status: 'REJEITADO', previewUrl: '' }
+        : doc)
     );
     addAuditLog('Documentos OCR', 'EDICAO', `Rejeitou documento OCR ${docId}`, 'PENDENTE_REVISAO', 'REJEITADO');
   };

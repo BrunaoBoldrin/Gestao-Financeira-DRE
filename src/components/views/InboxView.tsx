@@ -113,7 +113,7 @@ export const InboxView: React.FC<InboxViewProps> = ({ onOpenUploadModal }) => {
           </div>
           <h3 className="mt-3 text-sm font-bold text-[#0b1c30]">{processing.length ? 'Aguardando a leitura' : 'Nenhum documento pendente'}</h3>
           <p className="mt-1 text-xs text-gray-500">
-            Documentos aprovados ou rejeitados permanecem disponíveis na Central de Documentos.
+            Consulte os documentos aprovados na Central de Documentos (GED).
           </p>
         </div>
       )}
