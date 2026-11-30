@@ -221,9 +221,9 @@ export const OverviewView: React.FC = () => {
             </p>
           </div>
 
-          <div className="grid min-w-0 grid-cols-2 items-end gap-2.5 [&>div]:min-w-0 [&_input]:w-full [&_select]:w-full">
-            <div className="clinic-field">
-              <label className="mb-1 block text-xs font-semibold text-gray-300" htmlFor="overview-clinic">Clínica</label>
+          <div className="grid min-w-0 grid-cols-2 items-end gap-2.5 [&_input]:w-full [&_select]:h-11 [&_select]:w-full">
+            <label className="grid min-w-0 gap-1">
+              <span className="text-xs font-semibold text-gray-300">Clínica</span>
               <select id="overview-clinic"
                 value={selectedUnit}
                 onChange={(event) => setSelectedUnit(event.target.value)}
@@ -238,9 +238,9 @@ export const OverviewView: React.FC = () => {
                   <option key={unit.id} value={unit.nome}>{unit.nome} ({unit.cidade})</option>
                 ))}
               </select>
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-gray-300">Competência</label>
+            </label>
+            <label className="grid min-w-0 gap-1">
+              <span className="text-xs font-semibold text-gray-300">Competência</span>
               <CompetenciaSelect
                 value={competencia}
                 onChange={(value) => {
@@ -253,7 +253,7 @@ export const OverviewView: React.FC = () => {
                 allowAll
                 compact
               />
-            </div>
+            </label>
             <details className="col-span-2 min-w-0 rounded-lg border border-white/15 px-2.5 text-xs">
               <summary className="flex min-h-10 cursor-pointer list-none items-center gap-1 font-semibold text-white [&::-webkit-details-marker]:hidden">
                 <span aria-hidden="true" className="material-symbols-outlined">date_range</span>
