@@ -250,7 +250,7 @@ async def upload_financial_file(file: UploadFile = File(...)) -> dict:
 
 
 @app.get("/api/files/{file_id}", dependencies=[Depends(require_data_access)])
-def get_financial_file(file_id: str) -> Response:
+def get_financial_file(file_id: str, download: bool = False) -> Response:
     try:
         stored_result = fetch_file(file_id)
     except Exception as exc:
@@ -259,11 +259,12 @@ def get_financial_file(file_id: str) -> Response:
         raise HTTPException(status_code=404, detail="Arquivo não encontrado.")
 
     stored, content = stored_result
+    disposition = "attachment" if download else "inline"
     return Response(
         content=content,
         media_type=stored.mime_type,
         headers={
-            "Content-Disposition": f"inline; filename*=UTF-8''{quote(stored.file_name)}",
+            "Content-Disposition": f"{disposition}; filename*=UTF-8''{quote(stored.file_name, safe='')}",
             "Cache-Control": "private, no-store",
         },
     )
