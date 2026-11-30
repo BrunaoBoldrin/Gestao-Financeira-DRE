@@ -19,6 +19,8 @@ import {
   DREVersion,
   PontoEquilibrioMensal,
   ContaFixa,
+  RegraMaquininha,
+  RepasseCartao,
   PagamentoContaFixa,
   UnitConfig,
   CategoriaMaster,
@@ -124,6 +126,9 @@ interface AppContextType {
   pagamentosContasFixas: PagamentoContaFixa[];
   salvarContaFixa: (conta: ContaFixa) => Promise<boolean>;
   conferirContaFixa: (contaId: string, competencia: string, paga: boolean) => Promise<boolean>;
+  regrasMaquininha: RegraMaquininha[];
+  salvarRegraMaquininha: (regra: RegraMaquininha) => Promise<boolean>;
+  registrarRepasseCartao: (id: string, index: number, recebido: RepasseCartao['recebido']) => boolean;
   users: User[];
   
   toasts: Toast[];
@@ -272,7 +277,8 @@ const INITIAL_APPLICATION_STATE: ApplicationStateSnapshot = {
   dreVersions: [],
   pontosEquilibrio: [],
   contasFixas: [],
-  pagamentosContasFixas: []
+  pagamentosContasFixas: [],
+  regrasMaquininha: []
 };
 
 const createFechamentoChecklist = (): FechamentoMensal['checklist'] => [
@@ -370,6 +376,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [pontosEquilibrio, setPontosEquilibrio] = useState<PontoEquilibrioMensal[]>([]);
   const [contasFixas, setContasFixas] = useState<ContaFixa[]>([]);
   const [pagamentosContasFixas, setPagamentosContasFixas] = useState<PagamentoContaFixa[]>([]);
+  const [regrasMaquininha, setRegrasMaquininha] = useState<RegraMaquininha[]>([]);
   
   const [toasts, setToasts] = useState<Toast[]>([]);
   const revisionRef = useRef(0);
@@ -433,7 +440,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     dreVersions,
     pontosEquilibrio,
     contasFixas,
-    pagamentosContasFixas
+    pagamentosContasFixas,
+    regrasMaquininha
   }), [
     units,
     categorias,
@@ -454,7 +462,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     dreVersions,
     pontosEquilibrio,
     contasFixas,
-    pagamentosContasFixas
+    pagamentosContasFixas,
+    regrasMaquininha
   ]);
 
   const applyPersistentSnapshot = useCallback((snapshot: ApplicationStateSnapshot) => {
@@ -497,6 +506,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setPontosEquilibrio(snapshot.pontosEquilibrio ?? []);
     setContasFixas(snapshot.contasFixas ?? []);
     setPagamentosContasFixas(snapshot.pagamentosContasFixas ?? []);
+    setRegrasMaquininha(snapshot.regrasMaquininha ?? []);
     setCurrentUserState(effectiveAuthenticatedUser);
     setCurrentViewState(effectiveAuthenticatedUser ? ROLE_DEFAULT_VIEW[effectiveAuthenticatedUser.role] : 'overview');
     setSelectedUnitState(
@@ -912,6 +922,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     showToast(saved ? (paga ? 'Pagamento conferido.' : 'Pagamento desmarcado.')
       : 'A conferência ainda aguarda confirmação. Confira a sincronização.', saved ? 'success' : 'error');
     return saved;
+  };
+
+  const salvarRegraMaquininha = async (regra: RegraMaquininha) => {
+    if (!checkAdminPermission('Configurar taxa de maquininha')) return false;
+    if (regrasMaquininha.some((current) => current.id !== regra.id && current.unidadeId === regra.unidadeId &&
+      normalizeText(current.maquininha) === normalizeText(regra.maquininha) && current.forma === regra.forma &&
+      current.parcelas === regra.parcelas)) {
+      showToast('Já existe uma taxa para essa maquininha, modalidade e número de parcelas.', 'error');
+      return false;
+    }
+    setRegrasMaquininha((current) => current.some((item) => item.id === regra.id)
+      ? current.map((item) => item.id === regra.id ? regra : item)
+      : [...current, regra]);
+    addAuditLog('Maquininhas', 'EDICAO', `Configurou ${regra.maquininha} (${regra.parcelas}x).`);
+    return flushPersistence();
   };
 
   const resolveBancoForLancamento = (
@@ -1530,6 +1555,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         pontosEquilibrio,
         contasFixas,
         pagamentosContasFixas,
+        regrasMaquininha,
         auditLogs
       },
       null,
@@ -1586,6 +1612,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (isFinance && currentUser) l = { ...l, unidade: currentUser.unit };
     if (isFinance && existing.criadoPorId !== currentUser?.id) return false;
     const updated = bindLancamentoToBanco({ ...existing, ...l, criadoPorId: existing.criadoPorId });
+    if (existing.vendaCartao) {
+      if (updated.valor !== existing.valor || updated.formaPagamento !== existing.formaPagamento ||
+        updated.parcelasCartaoCredito !== existing.parcelasCartaoCredito || updated.dataVencimento !== existing.dataVencimento ||
+        updated.bancoId !== existing.bancoId) {
+        showToast('Valor, cartão, parcelas e vencimento já fazem parte dos repasses desta venda.', 'error');
+        return false;
+      }
+      setLancamentos((prev) => prev.map((item) => item.id === id ? updated : item));
+      addAuditLog('Lançamentos', 'EDICAO', `Atualizou a venda no cartão "${updated.descricao}".`);
+      return true;
+    }
     if (!ensurePaidLancamentoHasBanco(updated)) return false;
     const oldBank = existing.status === 'PAGO' ? resolveBancoForLancamento(existing) : undefined;
     const samePosting = oldBank && updated.status === 'PAGO' && oldBank.id === updated.bancoId &&
@@ -1616,6 +1653,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!checkFinancialPermission('Excluir Lançamento')) return;
     const existing = lancamentos.find((item) => item.id === id);
     if (!existing) return;
+    if (existing.vendaCartao?.repasses.some((repasse) => repasse.recebido)) {
+      showToast('A venda tem repasses confirmados. Preserve o lançamento para manter a conciliação bancária.', 'error');
+      return;
+    }
     if (!ensureCompetenciaAberta(existing.dataCompetencia || existing.dataVencimento, 'excluir lançamentos')) return;
     if (isFinance && existing?.criadoPorId !== currentUser?.id) return false;
     if (existing && !canManageUnit(existing.unidade, 'Excluir Lançamento')) return;
@@ -1637,6 +1678,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!checkFinancialPermission('Liquidar Lançamento')) return false;
     const existing = lancamentos.find((item) => item.id === id);
     if (!existing) return false;
+    if (existing.vendaCartao) {
+      showToast('Use o controle de repasses para confirmar o recebimento desta venda.', 'error');
+      return false;
+    }
     if (!ensureCompetenciaAberta(existing.dataCompetencia || existing.dataVencimento, 'liquidar lançamentos')) return false;
     if (isFinance && existing?.criadoPorId !== currentUser?.id) return false;
     if (existing && !canManageUnit(existing.unidade, 'Liquidar Lançamento')) return false;
@@ -1685,6 +1730,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       'Status: PENDENTE',
       `Status: PAGO | Data: ${dados.dataPagamento} | Conta: ${banco.banco} | Forma: ${dados.formaPagamento}`
     );
+    return true;
+  };
+
+  const registrarRepasseCartao: AppContextType['registrarRepasseCartao'] = (id, index, recebido) => {
+    if (!checkFinancialPermission('Registrar repasse de cartão')) return false;
+    const item = lancamentos.find((entry) => entry.id === id);
+    const venda = item?.vendaCartao;
+    const repasse = venda?.repasses[index];
+    if (!item || !venda || !repasse || Boolean(repasse.recebido) === Boolean(recebido) || item.status === 'CANCELADO' ||
+      (isFinance && item.criadoPorId !== currentUser?.id) || !canManageUnit(item.unidade, 'Registrar repasse')) return false;
+    const movimento = recebido ?? repasse.recebido!;
+    const data = normalizeDateValue(movimento.data);
+    const banco = bancos.find((entry) => entry.id === movimento.bancoId && (!recebido || entry.ativo) &&
+      !isPhysicalCashAccount(entry) && bankBelongsToUnit(entry, item.unidade, units));
+    if (!banco || data !== movimento.data || !data || !Number.isSafeInteger(movimento.liquidoCentavos) ||
+      movimento.liquidoCentavos < 0 || movimento.liquidoCentavos > repasse.brutoCentavos) {
+      showToast('Confira a data, o valor líquido e a conta que recebeu o depósito.', 'error');
+      return false;
+    }
+    if (!ensureCompetenciaAberta(data, recebido ? 'confirmar o repasse' : 'estornar o repasse')) return false;
+    const repasses = venda.repasses.map((row, rowIndex) => rowIndex === index ? { ...row, recebido } : row);
+    const complete = repasses.every((row) => row.recebido);
+    const lastDate = complete ? repasses.map((row) => row.recebido!.data).sort().at(-1) : undefined;
+    setLancamentos((prev) => prev.map((entry) => entry.id === id ? {
+      ...entry, vendaCartao: { ...venda, repasses }, status: complete ? 'PAGO' : 'PENDENTE', dataPagamento: lastDate,
+    } : entry));
+    adjustBancoBalance(banco.id, movimento.liquidoCentavos / 100 * (recebido ? 1 : -1), `Repasse de maquininha: "${item.descricao}"`);
+    addAuditLog('Maquininhas', 'CONCILIACAO', `${recebido ? 'Confirmou' : 'Estornou'} repasse ${index + 1} de "${item.descricao}" em ${data}.`);
     return true;
   };
 
@@ -2057,6 +2130,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return false;
     }
     if (isFinance && lancamento.criadoPorId !== currentUser?.id) return false;
+    if (lancamento.vendaCartao && lancamento.status !== 'PAGO') {
+      showToast('Confirme os repasses desta venda na aba Receitas e Despesas.', 'error');
+      return false;
+    }
     if (!canManageUnit(lancamento.unidade, 'Conciliar Documento OCR')) return false;
     if (!bankBelongsToUnit(banco, lancamento.unidade, units)) {
       showToast('A conta da conciliação deve pertencer à mesma unidade do lançamento.', 'error');
@@ -2642,6 +2719,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         pagamentosContasFixas,
         salvarContaFixa,
         conferirContaFixa,
+        regrasMaquininha,
+        salvarRegraMaquininha,
+        registrarRepasseCartao,
         users,
         toasts,
         showToast,

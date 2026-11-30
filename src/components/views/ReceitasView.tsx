@@ -8,6 +8,7 @@ import { normalizeText } from '../../utils/text';
 import { paymentMethodLabel } from '../../utils/creditInstallments';
 import { LiquidacaoModal } from '../modals/LiquidacaoModal';
 import { EditarLancamentoModal } from '../modals/EditarLancamentoModal';
+import { CardReceiptsModal } from '../modals/CardReceiptsModal';
 import type { Lancamento } from '../../types';
 
 interface ReceitasViewProps {
@@ -56,6 +57,8 @@ export const ReceitasView: React.FC<ReceitasViewProps> = ({ onOpenNovoLancamento
 
   const [lancamentoLiquidacao, setLancamentoLiquidacao] = useState<Lancamento | null>(null);
   const [lancamentoEdicao, setLancamentoEdicao] = useState<Lancamento | null>(null);
+  const [vendaSelecionada, setVendaSelecionada] = useState<string | null>(null);
+  const vendaParaRepasses = filteredLancamentos.find((item) => item.id === vendaSelecionada);
 
   const receitas = filteredLancamentos.filter((item) => typeFilter === 'TODOS' || item.tipo === typeFilter);
 
@@ -105,7 +108,9 @@ export const ReceitasView: React.FC<ReceitasViewProps> = ({ onOpenNovoLancamento
 
   const transactionActions = (r: Lancamento) => (
     <div className="flex flex-wrap items-center gap-1">
-      {r.status === 'PENDENTE' && (
+      {r.vendaCartao && <button type="button" onClick={() => setVendaSelecionada(r.id)}
+        className="min-h-10 rounded-lg bg-blue-50 px-3 text-xs font-bold text-blue-900">Repasses</button>}
+      {!r.vendaCartao && r.status === 'PENDENTE' && (
         <button type="button" onClick={() => setLancamentoLiquidacao(r)}
           className="min-h-10 rounded-lg bg-emerald-700 px-3 text-xs font-bold text-white hover:bg-emerald-800">
           {r.tipo === 'RECEITA' ? 'Receber' : 'Pagar'}
@@ -387,6 +392,7 @@ export const ReceitasView: React.FC<ReceitasViewProps> = ({ onOpenNovoLancamento
         }}
       />
       <EditarLancamentoModal item={lancamentoEdicao} onClose={() => setLancamentoEdicao(null)} />
+      {vendaParaRepasses && <CardReceiptsModal item={vendaParaRepasses} onClose={() => setVendaSelecionada(null)} />}
     </div>
   );
 };

@@ -101,10 +101,37 @@ export interface Lancamento {
   parcelamentoId?: string;
   numeroParcela?: string;
   parcelasCartaoCredito?: number;
+  vendaCartao?: VendaCartao;
   formaPagamento: 'PIX' | 'BOLETO' | 'CARNE' | 'CARTAO_CREDITO' | 'CARTAO_DEBITO' | 'DINHEIRO' | 'TRANSFERENCIA';
   unidade: string;
   observacoes?: string;
   criadoEm: string;
+}
+
+export type FormaVendaCartao = 'CARTAO_CREDITO' | 'CARTAO_DEBITO';
+
+export interface RegraMaquininha {
+  id: string;
+  unidadeId: string;
+  maquininha: string;
+  forma: FormaVendaCartao;
+  parcelas: number;
+  taxaPontosBase: number;
+  prazoDias: number;
+  repasse: 'UNICO' | 'MENSAL';
+}
+
+export interface RepasseCartao {
+  brutoCentavos: number;
+  taxaCentavos: number;
+  previstoEm: string;
+  recebido?: { data: string; liquidoCentavos: number; bancoId: string };
+}
+
+export interface VendaCartao {
+  maquininha: string;
+  taxaPontosBase: number;
+  repasses: RepasseCartao[];
 }
 
 export interface DadosLiquidacao {
@@ -419,6 +446,7 @@ export interface ApplicationStateSnapshot {
   pontosEquilibrio?: PontoEquilibrioMensal[];
   contasFixas?: ContaFixa[];
   pagamentosContasFixas?: PagamentoContaFixa[];
+  regrasMaquininha?: RegraMaquininha[];
 }
 
 export type PersistenceStatus =

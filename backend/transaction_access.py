@@ -1,9 +1,10 @@
 """Scope financial history without deleting records omitted from a user's snapshot."""
 from datetime import datetime, timezone
+from decimal import Decimal
 import re
 from unicodedata import normalize
 
-from .state_models import ApplicationState
+from .state_models import ApplicationState, VendaCartao
 
 
 def owns(item: dict, user: dict) -> bool:
@@ -82,6 +83,7 @@ def visible_state(state: ApplicationState | None, user: dict) -> ApplicationStat
     result.auditLogs = [x for x in result.auditLogs if x.get("usuarioId") == user["id"]]
     result.pontosEquilibrio = []
     unit_id = _finance_unit_id(state, user)
+    result.regrasMaquininha = [rule for rule in state.regrasMaquininha if rule.unidadeId == unit_id]
     result.fornecedores = [
         entry for entry in state.fornecedores if entry.get("tipo") != "CLIENTE" or _client_in_unit(entry, unit_id)
     ]
@@ -135,6 +137,21 @@ def merge_user_state(incoming: ApplicationState, previous: ApplicationState | No
     if finance:
         result.units = previous.units
         result.fornecedores = _merge_finance_parties(incoming, previous, user)
+        if "regrasMaquininha" in incoming.model_fields_set and incoming.regrasMaquininha != [
+            rule for rule in previous.regrasMaquininha if rule.unidadeId == _finance_unit_id(previous, user)
+        ]:
+            raise PermissionError("Apenas administradores podem alterar as taxas das maquininhas.")
+    if user.get("role") != "ADMIN" or "regrasMaquininha" not in incoming.model_fields_set:
+        result.regrasMaquininha = previous.regrasMaquininha
+    else:
+        unit_ids = {unit.get("id") for unit in result.units if unit.get("id") != "all"}
+        old_rates = {rule.id: rule for rule in previous.regrasMaquininha}
+        keys = set()
+        for rule in result.regrasMaquininha:
+            key = (rule.unidadeId, _name_key(rule.maquininha), rule.forma, rule.parcelas)
+            if key in keys or (rule.unidadeId not in unit_ids and old_rates.get(rule.id) != rule):
+                raise ValueError("Confira a clínica e cadastre só uma taxa por maquininha, modalidade e parcelas.")
+            keys.add(key)
     _merge_fixed_bills(incoming, previous, result, user)
     if "pontosEquilibrio" not in incoming.model_fields_set or finance:
         if finance and incoming.pontosEquilibrio:
@@ -158,6 +175,8 @@ def merge_user_state(incoming: ApplicationState, previous: ApplicationState | No
                     item.pop("parcelasCartaoCredito")
                 elif type(installments) is not int or not 1 <= installments <= 2**53 - 1:
                     raise ValueError("Informe um número inteiro de parcelas do cartão de crédito maior que zero.")
+            if collection == "lancamentos" and item.get("vendaCartao") is not None:
+                _validate_card_sale(item)
             # The authenticated session is authoritative; editing never transfers ownership.
             if existing is not None:
                 item.pop("criadoPorId", None)
@@ -183,3 +202,17 @@ def merge_user_state(incoming: ApplicationState, previous: ApplicationState | No
     if finance:
         result.auditLogs += [x for x in previous.auditLogs if x.get("usuarioId") != user["id"] or x.get("modulo") == "Contas fixas"]
     return result
+
+
+def _validate_card_sale(item: dict) -> None:
+    venda = VendaCartao.model_validate(item["vendaCartao"])
+    bruto = sum(repasse.brutoCentavos for repasse in venda.repasses)
+    if (
+        item.get("tipo") != "RECEITA"
+        or item.get("formaPagamento") not in {"CARTAO_CREDITO", "CARTAO_DEBITO"}
+        or not isinstance(item.get("valor"), (int, float))
+        or Decimal(str(item["valor"])) * 100 != bruto
+        or sum(repasse.taxaCentavos for repasse in venda.repasses) != (bruto * venda.taxaPontosBase + 5000) // 10_000
+        or (item.get("status") == "PAGO") != all(repasse.recebido for repasse in venda.repasses)
+    ):
+        raise ValueError("Os repasses da maquininha precisam corresponder à venda e ao valor bruto.")

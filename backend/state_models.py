@@ -74,6 +74,55 @@ class PagamentoContaFixa(BaseModel):
         return self
 
 
+class RegraMaquininha(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    id: str = Field(min_length=1, max_length=100)
+    unidadeId: str = Field(min_length=1, max_length=100)
+    maquininha: str = Field(min_length=1, max_length=100)
+    forma: Literal["CARTAO_CREDITO", "CARTAO_DEBITO"]
+    parcelas: int = Field(ge=1, le=120, strict=True)
+    taxaPontosBase: int = Field(ge=0, le=10_000, strict=True)
+    prazoDias: int = Field(ge=0, le=365, strict=True)
+    repasse: Literal["UNICO", "MENSAL"]
+
+    @model_validator(mode="after")
+    def check_debit(self):
+        if self.forma == "CARTAO_DEBITO" and (self.parcelas != 1 or self.repasse != "UNICO"):
+            raise ValueError("Informe repasse único para vendas no débito.")
+        return self
+
+
+class RepasseRecebido(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    data: date
+    liquidoCentavos: int = Field(ge=0, strict=True)
+    bancoId: str = Field(min_length=1)
+
+
+class RepasseCartao(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    brutoCentavos: int = Field(gt=0, strict=True)
+    taxaCentavos: int = Field(ge=0, strict=True)
+    previstoEm: date
+    recebido: RepasseRecebido | None = None
+
+    @model_validator(mode="after")
+    def check_amount(self):
+        if self.taxaCentavos > self.brutoCentavos or (
+            self.recebido and self.recebido.liquidoCentavos > self.brutoCentavos
+        ):
+            raise ValueError("Confira os valores líquido e bruto do repasse.")
+        return self
+
+
+class VendaCartao(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    maquininha: str = Field(min_length=1, max_length=100)
+    taxaPontosBase: int = Field(ge=0, le=10_000, strict=True)
+    repasses: list[RepasseCartao] = Field(min_length=1, max_length=120)
+
+
 class ApplicationState(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -94,6 +143,7 @@ class ApplicationState(BaseModel):
     pontosEquilibrio: list[PontoEquilibrioMensal] = Field(default_factory=list)
     contasFixas: list[ContaFixa] = Field(default_factory=list)
     pagamentosContasFixas: list[PagamentoContaFixa] = Field(default_factory=list)
+    regrasMaquininha: list[RegraMaquininha] = Field(default_factory=list)
     fechamentosMensais: list[dict[str, Any]] = Field(default_factory=list)
     sessaoCaixa: dict[str, Any] = Field(default_factory=dict)
     fechamentoMensal: dict[str, Any] = Field(default_factory=dict)
