@@ -7,6 +7,7 @@ export type ViewKey =
   | 'receitas'
   | 'despesas'
   | 'caixa_fisico'
+  | 'lembretes_pagamento'
   | 'fluxo_caixa'
   | 'dre'
   | 'ponto_equilibrio'
@@ -377,6 +378,22 @@ export interface PontoEquilibrioMensal {
   custos: CustoPontoEquilibrio[];
 }
 
+export interface ContaFixa {
+  id: string;
+  unidadeId: string;
+  descricao: string;
+  primeiroVencimento: string;
+  valorCentavos: number | null;
+  ultimaCompetencia: string | null;
+}
+
+export interface PagamentoContaFixa {
+  id: string;
+  contaId: string;
+  competencia: string;
+  conferidoEm: string;
+}
+
 export interface ApplicationStateSnapshot {
   units: UnitConfig[];
   categorias: CategoriaMaster[];
@@ -396,6 +413,8 @@ export interface ApplicationStateSnapshot {
   dreData: DREItem[];
   dreVersions: DREVersion[];
   pontosEquilibrio?: PontoEquilibrioMensal[];
+  contasFixas?: ContaFixa[];
+  pagamentosContasFixas?: PagamentoContaFixa[];
 }
 
 export type PersistenceStatus =

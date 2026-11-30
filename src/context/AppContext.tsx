@@ -18,6 +18,8 @@ import {
   DREItem,
   DREVersion,
   PontoEquilibrioMensal,
+  ContaFixa,
+  PagamentoContaFixa,
   UnitConfig,
   CategoriaMaster,
   CentroCustoMaster,
@@ -34,6 +36,7 @@ import { ROLE_DEFAULT_VIEW, canAccessAllUnits, canAccessView } from '../config/a
 import { calculateDueDateSchedule } from '../utils/financialDates';
 import { centsFromAmount, paymentTotal } from '../utils/paymentSchedule';
 import { getMonthValue, isMonthValue, normalizeDateValue, resolveReferenceMonth } from '../utils/dateRange';
+import { fixedBillDueDate, paymentCheckId } from '../utils/paymentReminders';
 import {
   INITIAL_USERS,
   INITIAL_UNITS,
@@ -117,6 +120,10 @@ interface AppContextType {
   dreVersions: DREVersion[];
   pontosEquilibrio: PontoEquilibrioMensal[];
   salvarPontoEquilibrio: (dados: PontoEquilibrioMensal) => Promise<boolean>;
+  contasFixas: ContaFixa[];
+  pagamentosContasFixas: PagamentoContaFixa[];
+  salvarContaFixa: (conta: ContaFixa) => Promise<boolean>;
+  conferirContaFixa: (contaId: string, competencia: string, paga: boolean) => Promise<boolean>;
   users: User[];
   
   toasts: Toast[];
@@ -263,7 +270,9 @@ const INITIAL_APPLICATION_STATE: ApplicationStateSnapshot = {
   regrasAutomacao: INITIAL_AUTOMATIONS,
   dreData: INITIAL_DRE,
   dreVersions: [],
-  pontosEquilibrio: []
+  pontosEquilibrio: [],
+  contasFixas: [],
+  pagamentosContasFixas: []
 };
 
 const createFechamentoChecklist = (): FechamentoMensal['checklist'] => [
@@ -359,6 +368,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [dreData, setDreData] = useState<DREItem[]>(INITIAL_DRE);
   const [dreVersions, setDreVersions] = useState<DREVersion[]>([]);
   const [pontosEquilibrio, setPontosEquilibrio] = useState<PontoEquilibrioMensal[]>([]);
+  const [contasFixas, setContasFixas] = useState<ContaFixa[]>([]);
+  const [pagamentosContasFixas, setPagamentosContasFixas] = useState<PagamentoContaFixa[]>([]);
   
   const [toasts, setToasts] = useState<Toast[]>([]);
   const revisionRef = useRef(0);
@@ -420,7 +431,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     regrasAutomacao,
     dreData,
     dreVersions,
-    pontosEquilibrio
+    pontosEquilibrio,
+    contasFixas,
+    pagamentosContasFixas
   }), [
     units,
     categorias,
@@ -439,7 +452,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     regrasAutomacao,
     dreData,
     dreVersions,
-    pontosEquilibrio
+    pontosEquilibrio,
+    contasFixas,
+    pagamentosContasFixas
   ]);
 
   const applyPersistentSnapshot = useCallback((snapshot: ApplicationStateSnapshot) => {
@@ -480,6 +495,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setDreData(snapshot.dreData);
     setDreVersions(snapshot.dreVersions);
     setPontosEquilibrio(snapshot.pontosEquilibrio ?? []);
+    setContasFixas(snapshot.contasFixas ?? []);
+    setPagamentosContasFixas(snapshot.pagamentosContasFixas ?? []);
     setCurrentUserState(effectiveAuthenticatedUser);
     setCurrentViewState(effectiveAuthenticatedUser ? ROLE_DEFAULT_VIEW[effectiveAuthenticatedUser.role] : 'overview');
     setSelectedUnitState(
@@ -853,6 +870,48 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         `Salvou o ponto de equilíbrio de ${unit.cidade || unit.nome} (${dados.competencia}).`);
     }
     return flushPersistence();
+  };
+
+  const salvarContaFixa = async (conta: ContaFixa) => {
+    if (!checkAdminPermission('Salvar conta fixa')) return false;
+    const existente = contasFixas.find((item) => item.id === conta.id);
+    const unidade = units.find((item) => item.id === conta.unidadeId && item.id !== 'all');
+    if ((!existente || existente.unidadeId !== conta.unidadeId) && (!unidade || unidade.ativa === false)) {
+      showToast('Selecione uma clínica ativa para cadastrar a conta fixa.', 'error');
+      return false;
+    }
+    const limite = conta.ultimaCompetencia;
+    if (limite && pagamentosContasFixas.some((pagamento) =>
+      pagamento.contaId === conta.id && pagamento.competencia > limite)) {
+      showToast('Há pagamentos conferidos após a última competência escolhida.', 'error');
+      return false;
+    }
+    if (JSON.stringify(existente) !== JSON.stringify(conta)) {
+      setContasFixas((previous) => [...previous.filter((item) => item.id !== conta.id), conta]);
+      addAuditLog('Contas fixas', existente ? 'EDICAO' : 'CRIACAO',
+        `Salvou "${conta.descricao}" para ${unidade?.nome || 'clínica cadastrada'}.`);
+    }
+    const saved = await flushPersistence();
+    if (!saved) showToast('O cadastro ainda aguarda confirmação. Confira a sincronização.', 'error');
+    return saved;
+  };
+
+  const conferirContaFixa = async (contaId: string, competencia: string, paga: boolean) => {
+    if (!checkAdminPermission('Conferir pagamento de conta fixa')) return false;
+    const conta = contasFixas.find((item) => item.id === contaId);
+    if (!conta || !fixedBillDueDate(conta, competencia)) return false;
+    const id = paymentCheckId(contaId, competencia);
+    if (pagamentosContasFixas.some((item) => item.id === id) !== paga) {
+      setPagamentosContasFixas((previous) => paga
+        ? [...previous, { id, contaId, competencia, conferidoEm: new Date().toISOString() }]
+        : previous.filter((item) => item.id !== id));
+      addAuditLog('Contas fixas', 'EDICAO',
+        `${paga ? 'Marcou como paga' : 'Desmarcou o pagamento de'} "${conta.descricao}" (${competencia}).`);
+    }
+    const saved = await flushPersistence();
+    showToast(saved ? (paga ? 'Pagamento conferido.' : 'Pagamento desmarcado.')
+      : 'A conferência ainda aguarda confirmação. Confira a sincronização.', saved ? 'success' : 'error');
+    return saved;
   };
 
   const resolveBancoForLancamento = (
@@ -1469,6 +1528,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         fechamentosMensais,
         dreVersions,
         pontosEquilibrio,
+        contasFixas,
+        pagamentosContasFixas,
         auditLogs
       },
       null,
@@ -2563,6 +2624,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         dreVersions,
         pontosEquilibrio,
         salvarPontoEquilibrio,
+        contasFixas,
+        pagamentosContasFixas,
+        salvarContaFixa,
+        conferirContaFixa,
         users,
         toasts,
         showToast,
