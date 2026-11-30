@@ -65,7 +65,7 @@ export const CaixaFisicoView: React.FC = () => {
 
         <div className="flex flex-wrap items-end gap-2">
           {!isFinance && (
-            <div>
+            <div className="clinic-field">
               <label className="block text-[10px] font-semibold text-gray-600 mb-1">Unidade do caixa</label>
               <select value={unidadeCaixa} onChange={(event) => { setUnidadeCaixa(event.target.value); setSelectedUnit(event.target.value); }} className="w-full min-w-0 px-3 py-2 border border-gray-300 rounded-lg text-xs bg-white">
                 {units.filter((unit) => unit.ativa && unit.id !== 'all').map((unit) => <option key={unit.id} value={unit.nome}>{unit.nome}</option>)}

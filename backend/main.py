@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -32,6 +33,7 @@ from .database import database_configured, database_health
 from .cash_ledger import cash_ledger
 from .encryption import encryption_configured
 from .enable_expense_suppliers import enable_expense_suppliers_on_deploy
+from .ocr_inbox import process, receive, resume_inbox, serialize_financial_data
 from .models import OCRRequest
 from .ocr_service import (
     OCRProcessingError,
@@ -54,7 +56,15 @@ from .transaction_access import merge_user_state, visible_state
 @asynccontextmanager
 async def lifespan(_app):
     enable_expense_suppliers_on_deploy()
-    yield
+    jobs = await asyncio.to_thread(resume_inbox)
+    async def resume():
+        for key in jobs:
+            await asyncio.to_thread(process, key)
+    task = asyncio.create_task(resume())
+    try:
+        yield
+    finally:
+        await task
 
 
 app = FastAPI(
@@ -65,35 +75,6 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-
-def serialize_financial_data(data: dict) -> dict:
-    return {
-        "fornecedor": data.get("fornecedor", ""),
-        "cnpj": data.get("cnpj", ""),
-        "dataEmissao": data.get("dataEmissao", ""),
-        "dataVencimento": data.get("dataVencimento", ""),
-        "parcelas": data.get("parcelas", []),
-        "prazosPagamento": data.get("prazosPagamento", []),
-        "valorTotal": data.get("valorTotal", 0),
-        "categoria": data.get("categoria", "Despesas Operacionais"),
-        "centroCusto": data.get("centroCusto", "Administrativo"),
-        "linhaDigitavel": data.get("linhaDigitavel", ""),
-        "chaveDocumento": data.get("chaveDocumento", ""),
-        "identificadorTransacao": data.get("identificadorTransacao", ""),
-        "formaPagamento": data.get("formaPagamento", "TRANSFERENCIA"),
-        "documentoNumero": data.get("documentoNumero", ""),
-        "pagador": data.get("pagador", ""),
-        "recebedor": data.get("recebedor", ""),
-        "cpfCnpjPagador": data.get("cpfCnpjPagador", ""),
-        "cpfCnpjRecebedor": data.get("cpfCnpjRecebedor", ""),
-        "sentidoSugerido": data.get("sentidoSugerido", "A_CONFIRMAR"),
-        "impactoDRESugerido": data.get("impactoDRESugerido", "A_CONFIRMAR"),
-        "finalidadeSugerida": data.get("finalidadeSugerida", "A_CONFIRMAR"),
-        "parcelaNumero": data.get("parcelaNumero", ""),
-        "paginaOrigem": data.get("paginaOrigem"),
-        "observacoes": data.get("observacoes", ""),
-        "itens": data.get("itens", []),
-    }
 
 allowed_origins = [
     origin.strip()
@@ -174,6 +155,15 @@ def delete_user(
 ) -> dict:
     delete_auth_user(user_id, auth_user)
     return {"success": True}
+
+
+@app.get("/api/state/revision")
+def state_revision(response: Response, _: dict = Depends(require_data_access)):
+    from .database import transaction
+    response.headers["Cache-Control"] = "no-store"
+    with transaction() as conn, conn.cursor() as cursor:
+        cursor.execute("SELECT revision FROM application_state_meta WHERE singleton")
+        return {"revision": cursor.fetchone()[0]}
 
 
 @app.get("/api/state")
@@ -277,6 +267,23 @@ def get_financial_file(file_id: str) -> Response:
             "Cache-Control": "private, no-store",
         },
     )
+
+
+@app.post("/api/ocr/inbox", status_code=202)
+def upload_to_inbox(tasks: BackgroundTasks, file: UploadFile = File(...), user: dict = Depends(require_write_access)):
+    limit = int(os.getenv("OCR_MAX_FILE_MB", "15"))
+    content = file.file.read(limit * 1024 * 1024 + 1)
+    name = file.filename or "documento"
+    mime = file.content_type or "application/octet-stream"
+    if not content:
+        raise HTTPException(status_code=422, detail="Arquivo vazio.")
+    try:
+        validate_document(content, mime, name, limit)
+    except OCRProcessingError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    key = receive(name, mime, content, user)
+    tasks.add_task(process, key)
+    return {"id": key}
 
 
 @app.post("/api/ocr", dependencies=[Depends(require_write_access_when_configured)], response_model=dict)

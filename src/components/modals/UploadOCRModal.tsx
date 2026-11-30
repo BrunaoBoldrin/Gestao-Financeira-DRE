@@ -14,11 +14,13 @@ interface UploadOCRModalProps {
 
 export const UploadOCRModal: React.FC<UploadOCRModalProps> = ({ isOpen, onClose }) => {
   const { uploadDocumentoOCR, setCurrentView, showToast } = useApp();
+  const [sending, setSending] = useState(false);
   const [dragActive, setDragActive] = useState(false);
 
   if (!isOpen) return null;
 
-  const processFiles = (files: File[]) => {
+  const processFiles = async (files: File[]) => {
+    if (sending) return;
     const validFiles = files.filter((file) => {
       const extension = file.name.toLowerCase().split('.').pop();
       if (!extension || !['pdf', 'png', 'jpg', 'jpeg', 'xml'].includes(extension)) {
@@ -34,9 +36,13 @@ export const UploadOCRModal: React.FC<UploadOCRModalProps> = ({ isOpen, onClose 
 
     if (validFiles.length === 0) return;
 
-    validFiles.forEach((file) => void uploadDocumentoOCR(file));
-    onClose();
-    setCurrentView('pending_review');
+    setSending(true);
+    const accepted = await Promise.all(validFiles.map(uploadDocumentoOCR));
+    setSending(false);
+    if (accepted.some(Boolean)) {
+      onClose();
+      setCurrentView('pending_review');
+    }
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -84,7 +90,7 @@ export const UploadOCRModal: React.FC<UploadOCRModalProps> = ({ isOpen, onClose 
             <span className="material-symbols-outlined text-[#C5A059]" aria-hidden="true">cloud_upload</span>
             <h3 id="upload-document-title" className="font-bold text-base">Enviar documento para OCR</h3>
           </div>
-          <button type="button" aria-label="Fechar envio" onClick={onClose} className="grid size-11 shrink-0 place-items-center rounded-lg text-gray-300 hover:bg-white/10 hover:text-white">
+          <button type="button" disabled={sending} aria-label="Fechar envio" onClick={onClose} className="grid size-11 shrink-0 place-items-center rounded-lg text-gray-300 hover:bg-white/10 hover:text-white">
             <span className="material-symbols-outlined">close</span>
           </button>
         </div>
@@ -112,6 +118,7 @@ export const UploadOCRModal: React.FC<UploadOCRModalProps> = ({ isOpen, onClose 
                 <span className="material-symbols-outlined text-xl" aria-hidden="true">upload_file</span>
                 Selecionar arquivos
                 <input
+                  disabled={sending}
                   type="file"
                   accept=".pdf,.png,.jpg,.jpeg,.xml"
                   multiple
@@ -123,6 +130,7 @@ export const UploadOCRModal: React.FC<UploadOCRModalProps> = ({ isOpen, onClose 
                 <span className="material-symbols-outlined text-xl" aria-hidden="true">photo_camera</span>
                 Tirar foto
                 <input
+                  disabled={sending}
                   type="file"
                   accept="image/jpeg,image/png"
                   capture="environment"
@@ -131,6 +139,7 @@ export const UploadOCRModal: React.FC<UploadOCRModalProps> = ({ isOpen, onClose 
                 />
               </label>
             </div>
+            {sending && <p role="status" className="mt-3 text-sm font-bold">Enviando ao servidor…</p>}
             <p className="mt-3 hidden text-xs text-gray-600 sm:block">Você também pode arrastar os arquivos até aqui.</p>
             <p className="mt-1 text-xs text-gray-600">PDF, XML, JPG ou PNG, até 15 MB por arquivo.</p>
           </div>

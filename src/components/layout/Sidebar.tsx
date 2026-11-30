@@ -11,7 +11,7 @@ export function Sidebar() {
 
   return (
     <aside className={`hidden shrink-0 border-r border-[#131b2e] bg-[#0b1c30] text-gray-200 desktop:block ${collapsed ? 'w-16' : 'w-64'}`}>
-      <div className="sticky top-[var(--desktop-header-height)] overflow-y-auto max-h-[calc(100dvh-var(--desktop-header-height))]">
+      <div className="sticky top-0 h-dvh overflow-y-auto">
         <div className="flex h-16 items-center justify-between gap-2 border-b border-[#1a2e46] bg-[#071322] px-4">
           {!collapsed && (
             <div className="flex min-w-0 items-center gap-2.5">

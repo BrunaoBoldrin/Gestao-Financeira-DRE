@@ -177,10 +177,11 @@ def _extract_image(content: bytes) -> DocumentText:
         raise OCRProcessingError("A imagem está vazia.")
     try:
         with Image.open(io.BytesIO(content)) as image:
-            image.load()
+            image.draft("L", (2400, 2400))
+            image.thumbnail((2800, 2800))
             prepared = _prepare_image(image)
             buffer = io.BytesIO()
-            prepared.save(buffer, format="PNG", optimize=True)
+            prepared.save(buffer, format="PNG")
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
         raise OCRProcessingError("A imagem é inválida ou excede o limite de resolução.") from exc
 
@@ -238,6 +239,7 @@ def _run_tesseract(image_bytes: bytes) -> tuple[str, float | None]:
         completed = subprocess.run(
             command,
             input=image_bytes,
+            env={**os.environ, "OMP_THREAD_LIMIT": "1"},
             capture_output=True,
             timeout=45,
             check=False,

@@ -1,3 +1,5 @@
+import { buildPaymentSchedule } from '../../utils/paymentSchedule';
+import { flushSync } from 'react-dom';
 import { bankBelongsToUnit, findUnit, isPhysicalCashAccount, supplierBelongsToUnit } from '../../utils/categoryUnits';
 import { CadastroSearch } from '../common/CadastroSearch';
 import { CalendarInput, MoneyInput } from '../common/MaskedInputs';
@@ -39,7 +41,7 @@ export const NovoLancamentoModal: React.FC<NovoLancamentoModalProps> = ({
     currentUser,
     isFinance,
     canExecuteFinancialActions,
-    persistenceStatus,
+    persistenceStatus, retryPersistence, lancamentos, auditLogs,
     flushPersistence,
     showToast
   } = useApp();
@@ -52,18 +54,20 @@ export const NovoLancamentoModal: React.FC<NovoLancamentoModalProps> = ({
   const [dataEmissao, setDataEmissao] = useState(new Date().toISOString().substring(0, 10));
   const [dataCompetencia, setDataCompetencia] = useState(new Date().toISOString().substring(0, 10));
   const [dataVencimento, setDataVencimento] = useState(new Date().toISOString().substring(0, 10));
-  const [selectedCondicaoId, setSelectedCondicaoId] = useState<string>('cond-3'); // 30 Dias default
+  const [selectedCondicaoId, setSelectedCondicaoId] = useState<string | null>(null);
   const [selectedFornecedorId, setSelectedFornecedorId] = useState('');
   const [observacoes, setObservacoes] = useState('');
   const [fornecedorCliente, setFornecedorCliente] = useState('');
   const [bancoId, setBancoId] = useState('');
   const [unidade, setUnidade] = useState(selectedUnit === 'Todas as Unidades' ? '' : selectedUnit);
-  const [formaPagamento, setFormaPagamento] = useState<'PIX' | 'BOLETO' | 'CARNE' | 'CARTAO_CREDITO' | 'CARTAO_DEBITO' | 'DINHEIRO' | 'TRANSFERENCIA'>('BOLETO');
+  const [formaPagamento, setFormaPagamento] = useState<'PIX' | 'BOLETO' | 'CARNE' | 'CARTAO_CREDITO' | 'CARTAO_DEBITO' | 'DINHEIRO' | 'TRANSFERENCIA' | ''>('');
   const [parcelasCartao, setParcelasCartao] = useState('1');
   const [regraCartaoId, setRegraCartaoId] = useState('');
   const [status, setStatus] = useState<StatusLancamento>('PENDENTE');
   const [contaDestinoBancoId, setContaDestinoBancoId] = useState('');
   const [anexo, setAnexo] = useState<File | null>(null);
+  const [operationId] = useState(() => crypto.randomUUID());
+  const [awaitingSave, setAwaitingSave] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [newClientQuery, setNewClientQuery] = useState<string | null>(null);
 
@@ -105,7 +109,7 @@ export const NovoLancamentoModal: React.FC<NovoLancamentoModalProps> = ({
   const defaultCenter = activeCenters.find((item) => item.id === selectedPlan?.centroCustoId);
   const isTransfer = formaPagamento === 'TRANSFERENCIA';
   const isCredit = formaPagamento === 'CARTAO_CREDITO';
-  const usesDDL = tipo === 'DESPESA' && !isCredit;
+  const usesDDL = formaPagamento === 'BOLETO';
   const numVal = Number(valor);
   const isCardSale = tipo === 'RECEITA' && (isCredit || formaPagamento === 'CARTAO_DEBITO');
   const parcelasCartaoCredito = isCredit ? readCreditInstallments(parcelasCartao) : undefined;
@@ -157,7 +161,7 @@ export const NovoLancamentoModal: React.FC<NovoLancamentoModalProps> = ({
   }
 
   const activeConditions = condicoesPagamento.filter((condition) => condition.ativa);
-  const activeCond = activeConditions.find((condition) => condition.id === selectedCondicaoId) || activeConditions[0];
+  const activeCond = selectedCondicaoId === null ? (activeConditions.length === 1 ? activeConditions[0] : undefined) : activeConditions.find((condition) => condition.id === selectedCondicaoId);
   const prazos = activeCond?.prazosDias.length ? activeCond.prazosDias : [0];
 
   const handleAnexoChange = (file?: File) => {
@@ -191,6 +195,19 @@ export const NovoLancamentoModal: React.FC<NovoLancamentoModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSubmitting) return;
+    if (persistenceStatus === 'CONFLICT') {
+      retryPersistence();
+      return;
+    }
+    if (persistenceStatus === 'LOADING') return;
+    if (awaitingSave && (lancamentos.some(item => item.operacaoId === operationId) || auditLogs.some(item => item.id === operationId))) {
+      setIsSubmitting(true);
+      const saved = await flushPersistence();
+      setIsSubmitting(false);
+      if (saved) handleClose();
+      return;
+    }
+    if (!formaPagamento) { showToast('Selecione a forma de pagamento.', 'error'); return; }
     if (!targetUnit) { showToast('Selecione uma filial ativa para continuar.', 'error'); return; }
     if (!Number.isFinite(numVal) || numVal <= 0) { showToast('Informe um valor maior que zero.', 'error'); return; }
     if (isCredit && !parcelasCartaoCredito) {
@@ -240,7 +257,9 @@ export const NovoLancamentoModal: React.FC<NovoLancamentoModalProps> = ({
 
     if (isTransfer) {
       const action = selectedBank && isPhysicalCashAccount(selectedBank) ? 'Depósito em conta' : 'Transferência entre contas';
-      const created = addTransferencia({
+      let created = false;
+      flushSync(() => { created = addTransferencia({
+        operacaoId: operationId,
         origemBancoId: bancoId,
         destinoBancoId: contaDestinoBancoId,
         valor: numVal,
@@ -249,7 +268,7 @@ export const NovoLancamentoModal: React.FC<NovoLancamentoModalProps> = ({
         unidade: targetUnit,
         comprovanteUrl,
         documentoRef: anexo?.name
-      });
+      }); });
       if (!created) { setIsSubmitting(false); return; }
       const saved = await flushPersistence();
       showToast(
@@ -259,12 +278,13 @@ export const NovoLancamentoModal: React.FC<NovoLancamentoModalProps> = ({
         saved ? 'success' : 'error'
       );
       setIsSubmitting(false);
-      handleClose();
+      if (saved) handleClose(); else setAwaitingSave(true);
       return;
     }
 
     if (!selectedCadastro || !linkedCenter) { setIsSubmitting(false); return; }
     const payload = {
+      operacaoId: operationId,
       descricao: selectedCadastro.nome,
       tipo,
       categoria: selectedCadastro.nome,
@@ -287,9 +307,10 @@ export const NovoLancamentoModal: React.FC<NovoLancamentoModalProps> = ({
       impactoDRE: tipo
     };
 
-    const created = usesDDL
+    let created = false;
+    flushSync(() => { created = usesDDL && activeCond
       ? addLancamentoComDDL(payload, dataEmissao, prazos)
-      : addLancamento(payload);
+      : addLancamento(payload); });
     if (!created) { setIsSubmitting(false); return; }
 
     const saved = await flushPersistence();
@@ -300,7 +321,7 @@ export const NovoLancamentoModal: React.FC<NovoLancamentoModalProps> = ({
       saved ? 'success' : 'error'
     );
     setIsSubmitting(false);
-    handleClose();
+    if (saved) handleClose(); else setAwaitingSave(true);
   };
 
   return (
@@ -369,6 +390,28 @@ export const NovoLancamentoModal: React.FC<NovoLancamentoModalProps> = ({
                   ? 'Peça ao administrador para vincular seu usuário a uma filial ativa.'
                   : 'Escolha a filial para carregar as contas e os favorecidos.'}</p>
               )}
+            </div>
+            <div>
+              <label htmlFor="manual-forma" className="block text-xs font-semibold text-gray-700 mb-1">Forma de Pagamento</label>
+              <select required id="manual-forma"
+                value={formaPagamento}
+                onChange={(e) => {
+                  setFormaPagamento(e.target.value as typeof formaPagamento);
+                  setSelectedCondicaoId(null);
+                  setBancoId('');
+                  setContaDestinoBancoId('');
+                }}
+                className="w-full px-3 py-2 border border-gray-300 rounded-md text-xs focus:ring-2 focus:ring-[#131b2e] bg-white"
+              >
+                <option value="" disabled>Selecione a forma de pagamento</option>
+                <option value="PIX">PIX</option>
+                <option value="BOLETO">Boleto bancário</option>
+                <option value="CARNE">Carnê / Crediário</option>
+                <option value="CARTAO_CREDITO">Cartão de crédito</option>
+                <option value="CARTAO_DEBITO">Cartão de débito</option>
+                <option value="DINHEIRO">Dinheiro</option>
+                <option value="TRANSFERENCIA">Transferência entre contas</option>
+              </select>
             </div>
           {!isTransfer && <>
           <CadastroSearch
@@ -467,13 +510,13 @@ export const NovoLancamentoModal: React.FC<NovoLancamentoModalProps> = ({
             </p>
           </div>
 
-          {/* DDL Payment Condition Selector for Expenses */}
-          {usesDDL ? (
+
+          {usesDDL && (
             <div className="bg-[#f8f9ff] border border-[#C5A059]/40 p-3.5 rounded-lg space-y-2.5">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-bold text-[#0b1c30] flex items-center gap-1.5">
+                <label htmlFor="manual-ddl" className="text-xs font-bold text-[#0b1c30] flex items-center gap-1.5">
                   <span className="material-symbols-outlined text-[#C5A059] text-base">calendar_month</span>
-                  Condição de Pagamento (DDL - Dias A/DF)
+                  Condição de Pagamento (DDL)
                 </label>
                 {numVal > 0 && (
                   <span className="text-[11px] font-extrabold text-[#775a19] bg-[#ffdea5] px-2 py-0.5 rounded">
@@ -482,11 +525,12 @@ export const NovoLancamentoModal: React.FC<NovoLancamentoModalProps> = ({
                 )}
               </div>
 
-              <select
+              <select id="manual-ddl"
                 value={activeCond?.id ?? ''}
                 onChange={(e) => setSelectedCondicaoId(e.target.value)}
                 className="w-full px-3 py-2 border border-[#d3e4fe] rounded-md text-xs font-bold text-[#0b1c30] bg-white focus:ring-2 focus:ring-[#131b2e]"
               >
+                <option value="">Informar vencimento manualmente</option>
                 {activeConditions.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.nome}
@@ -495,18 +539,16 @@ export const NovoLancamentoModal: React.FC<NovoLancamentoModalProps> = ({
               </select>
 
               {/* Calculated Boletos Schedule Live Preview */}
-              {numVal > 0 && prazos.length > 0 && (
+              {activeCond && numVal > 0 && (
                 <div className="mt-2 pt-2 border-t border-[#d3e4fe] space-y-1.5">
                   <span className="text-[11px] font-semibold text-gray-600 block">
-                    Cronograma dos boletos faturados computados:
+                    Vencimentos e valores dos boletos
                   </span>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                    {prazos.map((dias, idx) => {
-                      const dt = new Date((dataEmissao || new Date().toISOString().substring(0, 10)) + 'T12:00:00');
-                      dt.setDate(dt.getDate() + dias);
-                      const dtFormatted = dt.toLocaleDateString('pt-BR');
-                      const valPart = (numVal / prazos.length);
-
+                    {buildPaymentSchedule(dataEmissao, prazos, valor).map((row, idx) => {
+                      const dias = prazos[idx];
+                      const dtFormatted = row.dataVencimento.split('-').reverse().join('/');
+                      const valPart = Number(row.valor);
                       return (
                         <div
                           key={idx}
@@ -525,7 +567,8 @@ export const NovoLancamentoModal: React.FC<NovoLancamentoModalProps> = ({
                 </div>
               )}
             </div>
-          ) : regrasDaVenda.length === 0 && (
+          )}
+          {(!usesDDL || !activeCond) && regrasDaVenda.length === 0 && (
             <div>
               <label htmlFor="manual-vencimento" className="block text-xs font-semibold text-gray-700 mb-1">Data de Vencimento</label>
               <CalendarInput
@@ -573,26 +616,7 @@ export const NovoLancamentoModal: React.FC<NovoLancamentoModalProps> = ({
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label htmlFor="manual-forma" className="block text-xs font-semibold text-gray-700 mb-1">Forma de Pagamento</label>
-              <select id="manual-forma"
-                value={formaPagamento}
-                onChange={(e) => {
-                  setFormaPagamento(e.target.value as typeof formaPagamento);
-                  setBancoId('');
-                  setContaDestinoBancoId('');
-                }}
-                className="w-full px-3 py-2 border border-gray-300 rounded-md text-xs focus:ring-2 focus:ring-[#131b2e] bg-white"
-              >
-                <option value="PIX">PIX</option>
-                <option value="BOLETO">Boleto</option>
-                <option value="CARNE">Carnê / Crediário</option>
-                <option value="CARTAO_CREDITO">Cartão de crédito</option>
-                <option value="CARTAO_DEBITO">Cartão de débito</option>
-                <option value="DINHEIRO">Dinheiro</option>
-                <option value="TRANSFERENCIA">Transferência entre contas</option>
-              </select>
-            </div>
+
 
             {isCredit && <CreditInstallmentsInput value={parcelasCartao} onChange={setParcelasCartao} required />}
             {isCardSale && targetUnit && (regrasDaVenda.length ? (
@@ -713,6 +737,7 @@ export const NovoLancamentoModal: React.FC<NovoLancamentoModalProps> = ({
             )}
           </div>
 
+          {awaitingSave && <p role="alert" className="text-sm text-amber-800">A gravação ainda precisa de confirmação. Confira os dados e confirme antes de sair.</p>}
           <div className="entry-dialog-actions pt-4 border-t border-gray-100 flex justify-end gap-2">
             <button
               type="button"
@@ -727,7 +752,7 @@ export const NovoLancamentoModal: React.FC<NovoLancamentoModalProps> = ({
               className="px-5 py-2 bg-[#131b2e] text-white rounded-md text-xs font-bold hover:bg-[#0b1c30] disabled:bg-gray-400 disabled:cursor-not-allowed shadow-xs transition flex items-center gap-1.5"
             >
               <span className="material-symbols-outlined text-base">check_circle</span>
-              {isSubmitting ? 'Confirmando...' : isTransfer ? 'Confirmar transferência' : 'Salvar Lançamento'}
+              {isSubmitting ? 'Confirmando...' : persistenceStatus === 'CONFLICT' ? 'Carregar versão atual' : awaitingSave ? 'Confirmar gravação' : isTransfer ? 'Confirmar transferência' : 'Salvar Lançamento'}
             </button>
           </div>
         </form>

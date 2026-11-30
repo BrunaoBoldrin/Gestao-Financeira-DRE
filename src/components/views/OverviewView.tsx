@@ -222,8 +222,8 @@ export const OverviewView: React.FC = () => {
           </div>
 
           <div className="grid min-w-0 grid-cols-2 items-end gap-2.5 [&>div]:min-w-0 [&_input]:w-full [&_select]:w-full">
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-gray-300">Unidade</label>
+            <div className="clinic-field">
+              <label className="mb-1 block text-xs font-semibold text-amber-950">Clínica</label>
               <select
                 value={selectedUnit}
                 onChange={(event) => setSelectedUnit(event.target.value)}

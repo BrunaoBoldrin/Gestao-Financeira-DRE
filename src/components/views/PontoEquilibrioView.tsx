@@ -168,7 +168,7 @@ export function PontoEquilibrioView() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <h1 className="text-2xl font-extrabold tracking-tight text-[#0b1c30]">Ponto de Equilíbrio</h1>
         {filial && <div className="grid w-full gap-3 sm:w-auto sm:grid-cols-[minmax(0,240px)_auto]">
-          <label className="text-sm font-semibold">Unidade
+          <label className="clinic-field">Clínica
             <select className={campo + ' mt-1'} value={filial.id} onChange={(event) => setUnidade(event.target.value)}>
               {filiais.map((unit) => <option key={unit.id} value={unit.id}>{unit.cidade || unit.nome}</option>)}
             </select>

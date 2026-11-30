@@ -12,15 +12,11 @@ export const Header: React.FC<HeaderProps> = ({ onOpenNovoLancamentoModal, onOpe
   const {
     currentUser,
     currentView,
-    selectedUnit,
-    setSelectedUnit,
     setCurrentView,
     documentosOCR,
-    units,
     logoutUser,
     persistenceStatus,
     persistenceMessage,
-    isFinance,
     canExecuteFinancialActions
   } = useApp();
 
@@ -44,39 +40,6 @@ export const Header: React.FC<HeaderProps> = ({ onOpenNovoLancamentoModal, onOpe
           <p className="truncate text-sm font-extrabold text-[#0b1c30] sm:text-base">{getViewLabel(currentView)}</p>
         </div>
       </div>
-      {!['overview', 'ponto_equilibrio', 'configuracoes', 'lembretes_pagamento'].includes(currentView) && (
-        <div className="order-last w-full min-w-0 md:order-none md:w-auto">
-          <label htmlFor="header-unit" className="hidden text-[10px] font-semibold uppercase tracking-wider text-[#45464d] desktop:block">
-            Unidade / Filial
-          </label>
-          <div className="relative flex items-center">
-            <span className="material-symbols-outlined text-gray-400 absolute left-2 pointer-events-none text-lg">
-              location_city
-            </span>
-            <select
-              id="header-unit"
-              aria-label="Unidade / Filial"
-              value={selectedUnit}
-              onChange={(e) => setSelectedUnit(e.target.value)}
-              disabled={isFinance}
-              title={isFinance ? 'Perfil Financeiro limitado à unidade cadastrada' : undefined}
-              className={`min-h-10 w-full truncate rounded-lg border border-[#d3e4fe] bg-[#f8f9ff] py-1.5 pl-8 pr-7 text-xs font-semibold text-[#0b1c30] focus:outline-none focus:ring-2 focus:ring-[#131b2e] md:max-w-[min(235px,36vw)] desktop:min-h-8 ${
-                isFinance ? 'cursor-not-allowed opacity-75' : 'cursor-pointer'
-              }`}
-            >
-              {!isFinance && <option value="Todas as Unidades">Todas as Unidades (Consolidado)</option>}
-              {units.filter((u) =>
-                u.ativa !== false && u.id !== 'all' && (!isFinance || u.nome === currentUser?.unit)
-              ).map((u) => (
-                <option key={u.id} value={u.nome}>
-                  {u.nome} ({u.cidade})
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-      )}
-
       {/* Right: Quick Actions, Badges & User Menu */}
       <div className="ml-auto flex shrink-0 items-center gap-2 desktop:gap-4">
         {/* Quick Action Buttons */}

@@ -2,16 +2,16 @@ import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 
 export const AutomacoesView: React.FC = () => {
-  const { regrasAutomacao, toggleRegraAutomacao, addRegraAutomacao } = useApp();
+  const { categorias, centrosCusto, regrasAutomacao, toggleRegraAutomacao, addRegraAutomacao } = useApp();
 
   const [nome, setNome] = useState('');
   const [palavraChave, setPalavraChave] = useState('');
-  const [categoriaDestino, setCategoriaDestino] = useState('Insumos Médicos & Estéticos');
-  const [centroCustoDestino, setCentroCustoDestino] = useState('Estoque Central');
+  const [categoriaDestino, setCategoriaDestino] = useState(categorias.find(item => item.ativa)?.nome || '');
+  const [centroCustoDestino, setCentroCustoDestino] = useState(centrosCusto.find(item => item.ativo)?.nome || '');
 
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!nome || !palavraChave) return;
+    if (!nome || !palavraChave || !categoriaDestino || !centroCustoDestino) return;
 
     addRegraAutomacao({
       nome,
@@ -36,7 +36,7 @@ export const AutomacoesView: React.FC = () => {
             Motor de Regras de Automação e Categorização OCR
           </h2>
           <p className="text-xs text-gray-500 mt-0.5">
-            Regras inteligentes IF/THEN para auto-aprovação de documentos e direcionamento contábil.
+            Aplique sugestões pelo nome da contraparte ou pelas observações. Cada documento passa por conferência.
           </p>
         </div>
       </div>
@@ -66,9 +66,7 @@ export const AutomacoesView: React.FC = () => {
                   <p className="text-[11px] text-gray-600">
                     Direcionar para: <strong>{regra.categoriaDestino}</strong> • {regra.centroCustoDestino}
                   </p>
-                  <p className="text-[10px] text-gray-400 mt-0.5">
-                    Tolerância de Confiança OCR: ≥ {regra.autoAprovarConfiancaMinima}%
-                  </p>
+
                 </div>
 
                 <button
@@ -122,9 +120,7 @@ export const AutomacoesView: React.FC = () => {
                 onChange={(e) => setCategoriaDestino(e.target.value)}
                 className="w-full px-3 py-1.5 border border-gray-300 rounded-md text-xs focus:ring-2 focus:ring-[#131b2e] focus:outline-none bg-white font-semibold"
               >
-                <option value="Insumos Médicos & Estéticos">Insumos Médicos & Estéticos</option>
-                <option value="Ocupação & Infraestrutura">Ocupação & Infraestrutura</option>
-                <option value="Marketing & Publicidade">Marketing & Publicidade</option>
+                {categorias.filter(item => item.ativa).map(item => <option key={item.id} value={item.nome}>{item.nome}</option>)}
               </select>
             </div>
 
@@ -135,9 +131,7 @@ export const AutomacoesView: React.FC = () => {
                 onChange={(e) => setCentroCustoDestino(e.target.value)}
                 className="w-full px-3 py-1.5 border border-gray-300 rounded-md text-xs focus:ring-2 focus:ring-[#131b2e] focus:outline-none bg-white font-semibold"
               >
-                <option value="Estoque Central">Estoque Central</option>
-                <option value="Clínica / Atendimento">Clínica / Atendimento</option>
-                <option value="Administrativo">Administrativo</option>
+                {centrosCusto.filter(item => item.ativo).map(item => <option key={item.id} value={item.nome}>{item.nome}</option>)}
               </select>
             </div>
 

@@ -55,7 +55,7 @@ export const LancamentosPeriodFilter: React.FC<LancamentosPeriodFilterProps> = (
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3">
         <div className="w-full sm:w-64">
           <label htmlFor={id + "-month"} className="block text-[11px] font-bold text-gray-600 mb-1">
-            Competência da tabela e dos totais
+            Mês de vencimento
           </label>
           <select id={id + "-month"}
             value={competencia}
